@@ -6,6 +6,7 @@ import tempfile
 from flask import Flask, render_template, request, redirect, Response
 import sqlite3  # Used only by the one-time SQLite import route
 import psycopg2
+from psycopg2.extras import execute_values
 import csv
 import io
 import ipaddress
@@ -137,6 +138,9 @@ def import_sqlite_database():
                 rows = src.fetchall()
                 imported[table] = 0
 
+                # Prepare rows locally, then send them in batches to Neon.
+                # One network round-trip per row can exceed Render's request timeout.
+                batch_values = []
                 for row in rows:
                     values = []
                     for column in columns:
@@ -149,15 +153,18 @@ def import_sqlite_database():
                         else:
                             value = None
                         values.append(value)
+                    batch_values.append(tuple(values))
 
-                    placeholders = ", ".join(["%s"] * len(columns))
+                if batch_values:
                     column_sql = ", ".join(columns)
-                    dst.execute(
-                        f"INSERT INTO {table} ({column_sql}) VALUES ({placeholders}) "
-                        "ON CONFLICT (id) DO NOTHING",
-                        values
+                    template = "(" + ", ".join(["%s"] * len(columns)) + ")"
+                    insert_sql = (
+                        f"INSERT INTO {table} ({column_sql}) VALUES %s "
+                        "ON CONFLICT (id) DO NOTHING"
                     )
-                    imported[table] += dst.rowcount
+                    execute_values(dst, insert_sql, batch_values,
+                                   template=template, page_size=500)
+                    imported[table] = dst.rowcount
 
                 # Keep generated IDs above the imported maximum.
                 dst.execute(
