@@ -1,0 +1,231 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>InfraWatch - Device Details</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+
+    <style>
+        .details-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+            margin-bottom: 25px;
+        }
+
+        .device-info {
+            background: white;
+            padding: 22px;
+            border-radius: 12px;
+            margin-bottom: 25px;
+            box-shadow: 0 3px 12px rgba(0,0,0,0.06);
+        }
+
+        .device-info p {
+            margin: 14px 0;
+            font-size: 15px;
+        }
+
+        .status-badge {
+            display: inline-block;
+            padding: 6px 13px;
+            border-radius: 20px;
+            background: #dcfce7;
+            color: #166534;
+            font-weight: bold;
+            font-size: 13px;
+        }
+
+        .cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+            gap: 18px;
+            margin: 20px 0 30px;
+        }
+
+        .card {
+            background: white;
+            padding: 22px;
+            border-radius: 12px;
+            box-shadow: 0 3px 12px rgba(0,0,0,0.06);
+            border-left: 4px solid #2563eb;
+        }
+
+        .card h3 {
+            color: #64748b;
+            font-size: 14px;
+            margin: 0 0 12px;
+        }
+
+        .card h2 {
+            font-size: 28px;
+            margin: 0;
+            color: #1e293b;
+        }
+
+        .history-section {
+            background: white;
+            padding: 22px;
+            border-radius: 12px;
+            box-shadow: 0 3px 12px rgba(0,0,0,0.06);
+            overflow-x: auto;
+        }
+
+        .history-section table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
+
+        .history-section th,
+        .history-section td {
+            padding: 13px;
+            text-align: left;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .history-section th {
+            background: #f1f5f9;
+            color: #334155;
+        }
+
+        .back-button {
+            display: inline-block;
+            margin-top: 22px;
+            padding: 11px 18px;
+            background: #2563eb;
+            color: white;
+            text-decoration: none;
+            border-radius: 7px;
+            font-weight: bold;
+        }
+
+        .back-button:hover {
+            background: #1d4ed8;
+        }
+
+        @media (max-width: 600px) {
+            .device-info,
+            .history-section {
+                padding: 15px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="sidebar">
+        <h2>InfraWatch</h2>
+        <p>IT Monitoring System</p>
+
+        <a href="/">Dashboard</a>
+        <a href="/devices">Devices</a>
+        <a href="/monitoring">Monitoring</a>
+        <a href="/alerts">Alerts</a>
+        <a href="/helpdesk">Helpdesk</a>
+    </div>
+
+    <div class="main">
+
+        <div class="details-header">
+            <div>
+                <h1>Device Details</h1>
+                <p>View device information and monitoring performance.</p>
+            </div>
+        </div>
+
+        <div class="device-info">
+
+            <h2>Device Information</h2>
+
+            <p>
+                <strong>Device Name:</strong>
+                {{ device[1] }}
+            </p>
+
+            <p>
+                <strong>IP Address:</strong>
+                {{ device[2] }}
+            </p>
+
+            <p>
+                <strong>Current Status:</strong>
+                <span class="status-badge">
+                    {{ current_status }}
+                </span>
+            </p>
+
+        </div>
+
+        <h2>Monitoring Statistics</h2>
+
+        <div class="cards">
+
+            <div class="card">
+                <h3>Total Checks</h3>
+                <h2>{{ total_checks }}</h2>
+            </div>
+
+            <div class="card">
+                <h3>Online Checks</h3>
+                <h2>{{ online_checks }}</h2>
+            </div>
+
+            <div class="card">
+                <h3>Offline Checks</h3>
+                <h2>{{ offline_checks }}</h2>
+            </div>
+
+        </div>
+
+        <div class="history-section">
+
+            <h2>Recent Monitoring History</h2>
+
+            <table>
+
+                <thead>
+                    <tr>
+                        <th>Status</th>
+                        <th>Check Time</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    {% for record in history %}
+
+                    <tr>
+                        <td>{{ record[0] }}</td>
+                        <td>{{ record[1] }}</td>
+                    </tr>
+
+                    {% else %}
+
+                    <tr>
+                        <td colspan="2">
+                            No monitoring history available.
+                        </td>
+                    </tr>
+
+                    {% endfor %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+        <a href="/devices" class="back-button">
+            Back to Devices
+        </a>
+
+    </div>
+
+</body>
+</html>

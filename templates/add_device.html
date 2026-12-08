@@ -1,0 +1,254 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>InfraWatch - Add Device</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+
+    <style>
+        .page-header {
+            margin-bottom: 25px;
+        }
+
+        .page-header p {
+            color: #777;
+        }
+
+        .form-container {
+            max-width: 650px;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 3px 15px rgba(0,0,0,0.07);
+        }
+
+        .form-container h2 {
+            margin-top: 0;
+            margin-bottom: 8px;
+        }
+
+        .form-description {
+            color: #777;
+            margin-bottom: 25px;
+        }
+
+        .form-group {
+            margin-bottom: 22px;
+        }
+
+        .form-group label {
+            display: block;
+            font-weight: bold;
+            margin-bottom: 9px;
+            color: #333;
+        }
+
+        .form-group input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 13px;
+            border: 1px solid #d1d5db;
+            border-radius: 7px;
+            font-size: 15px;
+            outline: none;
+        }
+
+        .form-group input:focus {
+            border-color: #2563eb;
+            box-shadow: 0 0 0 3px rgba(37,99,235,0.12);
+        }
+
+        .field-hint {
+            display: block;
+            margin-top: 7px;
+            color: #777;
+            font-size: 12px;
+        }
+
+        .form-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 25px;
+        }
+
+        .submit-button {
+            background: #2563eb;
+            color: white;
+            border: none;
+            padding: 12px 22px;
+            border-radius: 7px;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        .submit-button:hover {
+            background: #1d4ed8;
+        }
+
+        .cancel-button {
+            display: inline-block;
+            background: #e5e7eb;
+            color: #333;
+            text-decoration: none;
+            padding: 12px 22px;
+            border-radius: 7px;
+            font-weight: bold;
+        }
+
+        .cancel-button:hover {
+            background: #d1d5db;
+        }
+
+        .info-box {
+            max-width: 650px;
+            box-sizing: border-box;
+            margin-top: 20px;
+            padding: 16px;
+            background: #eff6ff;
+            border-left: 4px solid #2563eb;
+            border-radius: 7px;
+            color: #1e40af;
+        }
+
+        @media (max-width: 600px) {
+            .form-container {
+                padding: 20px;
+            }
+
+            .form-actions {
+                flex-direction: column;
+            }
+
+            .submit-button,
+            .cancel-button {
+                text-align: center;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- SIDEBAR -->
+
+    <div class="sidebar">
+
+        <h2>InfraWatch</h2>
+        <p>IT Monitoring System</p>
+
+        <a href="/">Dashboard</a>
+        <a href="/devices">Devices</a>
+        <a href="/monitoring">Monitoring</a>
+        <a href="/alerts">Alerts</a>
+        <a href="/helpdesk">Helpdesk</a>
+
+    </div>
+
+    <!-- MAIN CONTENT -->
+
+    <div class="main">
+
+        <div class="page-header">
+
+            <h1>Register New Device</h1>
+
+            <p>
+                Add a computer, server or network device to InfraWatch.
+            </p>
+
+        </div>
+
+        <!-- DEVICE REGISTRATION FORM -->
+
+        <div class="form-container">
+
+            <h2>Device Information</h2>
+
+            <p class="form-description">
+                Enter the device details to register it in the monitoring system.
+            </p>
+
+            <form method="POST" action="/add-device">
+
+                <div class="form-group">
+
+                    <label for="device_name">
+                        Device Name
+                    </label>
+
+                    <input
+                        type="text"
+                        id="device_name"
+                        name="device_name"
+                        placeholder="Example: Office PC"
+                        minlength="2"
+                        maxlength="50"
+                        required
+                    >
+
+                    <span class="field-hint">
+                        Enter a name between 2 and 50 characters.
+                    </span>
+
+                </div>
+
+                <div class="form-group">
+
+                    <label for="ip_address">
+                        IP Address
+                    </label>
+
+                    <input
+                        type="text"
+                        id="ip_address"
+                        name="ip_address"
+                        placeholder="Example: 192.168.1.10"
+                        required
+                    >
+
+                    <span class="field-hint">
+                        Enter the device's valid IPv4 or IPv6 address.
+                    </span>
+
+                </div>
+
+                <div class="form-actions">
+
+                    <button type="submit" class="submit-button">
+                        Register Device
+                    </button>
+
+                    <a href="/devices" class="cancel-button">
+                        Cancel
+                    </a>
+
+                </div>
+
+            </form>
+
+        </div>
+
+        <!-- INFORMATION -->
+
+        <div class="info-box">
+
+            <strong>Note:</strong>
+
+            <p>
+                After registration, the device will be available
+                in the Devices page and can be monitored by InfraWatch.
+            </p>
+
+        </div>
+
+    </div>
+
+</body>
+</html>

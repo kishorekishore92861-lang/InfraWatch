@@ -1,0 +1,85 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>InfraWatch - Helpdesk</title>
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+    <div class="sidebar">
+        <h2>InfraWatch</h2>
+        <p>IT Monitoring System</p>
+
+        <a href="/">Dashboard</a>
+        <a href="/devices">Devices</a>
+        <a href="/monitoring">Monitoring</a>
+        <a href="/alerts">Alerts</a>
+        <a href="/helpdesk">Helpdesk</a>
+    </div>
+
+    <div class="main">
+        <h1>Helpdesk Tickets</h1>
+        <p>View and manage user support requests.</p>
+
+        <a href="/add-ticket">Create New Ticket</a>
+
+        <table border="1" cellpadding="12">
+            <tr>
+                <th>Ticket ID</th>
+                <th>User Name</th>
+                <th>Problem</th>
+                <th>Priority</th>
+                <th>Status</th>
+                <th>Created Time</th>
+                <th>Action</th>
+            </tr>
+
+            {% for ticket in tickets %}
+            <tr>
+                <td>{{ ticket[0] }}</td>
+                <td>{{ ticket[1] }}</td>
+                <td>{{ ticket[2] }}</td>
+                <td>{{ ticket[3] }}</td>
+
+                <td>
+                    <form action="/update_ticket/{{ ticket[0] }}"
+                          method="POST">
+
+                        <select name="status">
+                            <option value="Open"
+                                {% if ticket[4] == 'Open' %}selected{% endif %}>
+                                Open
+                            </option>
+
+                            <option value="In Progress"
+                                {% if ticket[4] == 'In Progress' %}selected{% endif %}>
+                                In Progress
+                            </option>
+
+                            <option value="Closed"
+                                {% if ticket[4] == 'Closed' %}selected{% endif %}>
+                                Closed
+                            </option>
+                        </select>
+
+                        <button type="submit">Update</button>
+                    </form>
+                </td>
+
+                <td>{{ ticket[5] }}</td>
+                <td>
+    <form action="/delete_ticket/{{ ticket[0] }}" method="POST"
+          onsubmit="return confirm('Are you sure you want to delete this ticket?');">
+        <button type="submit">Delete</button>
+    </form>
+</td>
+            </tr>
+            {% endfor %}
+
+        </table>
+    </div>
+
+</body>
+</html>

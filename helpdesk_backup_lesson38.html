@@ -1,0 +1,168 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>InfraWatch - Helpdesk</title>
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+    <div class="sidebar">
+        <h2>InfraWatch</h2>
+        <p>IT Monitoring System</p>
+
+        <a href="/">Dashboard</a>
+        <a href="/devices">Devices</a>
+        <a href="/monitoring">Monitoring</a>
+        <a href="/alerts">Alerts</a>
+        <a href="/helpdesk">Helpdesk</a>
+    </div>
+
+    <div class="main">
+        <h1>Helpdesk Tickets</h1>
+        <p>View and manage user support requests.</p>
+
+        <a href="/add-ticket">Create New Ticket</a>
+
+        <p>
+            <a href="{{ url_for('export_tickets_csv') }}"
+               class="export-button">
+                Download Helpdesk Tickets CSV
+            </a>
+        </p>
+
+        <hr>
+
+        <h3>Search and Filter Tickets</h3>
+
+        <form action="/helpdesk" method="GET">
+
+            <input
+                type="text"
+                name="search"
+                placeholder="Search user name or problem"
+                value="{{ search_query }}"
+            >
+
+            <select name="priority">
+                <option value="All"
+                    {% if priority_filter == 'All' %}selected{% endif %}>
+                    All Priorities
+                </option>
+
+                <option value="Low"
+                    {% if priority_filter == 'Low' %}selected{% endif %}>
+                    Low
+                </option>
+
+                <option value="Medium"
+                    {% if priority_filter == 'Medium' %}selected{% endif %}>
+                    Medium
+                </option>
+
+                <option value="High"
+                    {% if priority_filter == 'High' %}selected{% endif %}>
+                    High
+                </option>
+            </select>
+
+            <select name="status">
+                <option value="All"
+                    {% if status_filter == 'All' %}selected{% endif %}>
+                    All Statuses
+                </option>
+
+                <option value="Open"
+                    {% if status_filter == 'Open' %}selected{% endif %}>
+                    Open
+                </option>
+
+                <option value="In Progress"
+                    {% if status_filter == 'In Progress' %}selected{% endif %}>
+                    In Progress
+                </option>
+
+                <option value="Closed"
+                    {% if status_filter == 'Closed' %}selected{% endif %}>
+                    Closed
+                </option>
+            </select>
+
+            <button type="submit">Apply Filters</button>
+
+            <a href="/helpdesk">Clear Filters</a>
+
+        </form>
+
+        <hr>
+
+        <h3>Ticket Records</h3>
+
+        <p>Matching Tickets: {{ tickets|length }}</p>
+
+        <table border="1" cellpadding="12">
+            <tr>
+                <th>Ticket ID</th>
+                <th>User Name</th>
+                <th>Problem</th>
+                <th>Priority</th>
+                <th>Status</th>
+                <th>Created Time</th>
+                <th>Action</th>
+            </tr>
+
+            {% for ticket in tickets %}
+            <tr>
+                <td>{{ ticket[0] }}</td>
+                <td>{{ ticket[1] }}</td>
+                <td>{{ ticket[2] }}</td>
+                <td>{{ ticket[3] }}</td>
+
+                <td>
+                    <form action="/update_ticket/{{ ticket[0] }}"
+                          method="POST">
+
+                        <select name="status">
+                            <option value="Open"
+                                {% if ticket[4] == 'Open' %}selected{% endif %}>
+                                Open
+                            </option>
+
+                            <option value="In Progress"
+                                {% if ticket[4] == 'In Progress' %}selected{% endif %}>
+                                In Progress
+                            </option>
+
+                            <option value="Closed"
+                                {% if ticket[4] == 'Closed' %}selected{% endif %}>
+                                Closed
+                            </option>
+                        </select>
+
+                        <button type="submit">Update</button>
+                    </form>
+                </td>
+
+                <td>{{ ticket[5] }}</td>
+
+                <td>
+                    <form action="/delete_ticket/{{ ticket[0] }}"
+                          method="POST"
+                          onsubmit="return confirm('Are you sure you want to delete this ticket?');">
+                        <button type="submit">Delete</button>
+                    </form>
+                </td>
+            </tr>
+
+            {% else %}
+            <tr>
+                <td colspan="7">No matching tickets found.</td>
+            </tr>
+            {% endfor %}
+
+        </table>
+    </div>
+
+</body>
+</html>

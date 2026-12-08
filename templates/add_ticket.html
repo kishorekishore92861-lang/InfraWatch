@@ -1,0 +1,249 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>InfraWatch - Create Ticket</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+
+    <style>
+        .ticket-container {
+            max-width: 750px;
+            background: white;
+            padding: 28px;
+            border-radius: 12px;
+            box-shadow: 0 3px 15px rgba(0,0,0,0.07);
+            margin-top: 25px;
+        }
+
+        .ticket-heading {
+            margin-bottom: 25px;
+        }
+
+        .ticket-heading h1 {
+            margin-bottom: 8px;
+        }
+
+        .ticket-heading p {
+            color: #64748b;
+        }
+
+        .ticket-form .form-group {
+            margin-bottom: 20px;
+        }
+
+        .ticket-form label {
+            display: block;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: #334155;
+        }
+
+        .ticket-form input,
+        .ticket-form select,
+        .ticket-form textarea {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 7px;
+            font-size: 14px;
+            box-sizing: border-box;
+            background: #fff;
+        }
+
+        .ticket-form input:focus,
+        .ticket-form select:focus,
+        .ticket-form textarea:focus {
+            outline: none;
+            border-color: #2563eb;
+        }
+
+        .ticket-form textarea {
+            min-height: 130px;
+            resize: vertical;
+        }
+
+        .form-actions {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            flex-wrap: wrap;
+            margin-top: 25px;
+        }
+
+        .submit-button {
+            padding: 12px 22px;
+            background: #2563eb;
+            color: white;
+            border: none;
+            border-radius: 7px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .submit-button:hover {
+            background: #1d4ed8;
+        }
+
+        .cancel-button {
+            padding: 11px 20px;
+            background: #e2e8f0;
+            color: #334155;
+            border-radius: 7px;
+            text-decoration: none;
+            font-weight: 600;
+        }
+
+        .cancel-button:hover {
+            background: #cbd5e1;
+        }
+
+        .form-note {
+            color: #64748b;
+            font-size: 13px;
+            margin-top: 6px;
+        }
+
+        @media (max-width: 600px) {
+            .ticket-container {
+                padding: 18px;
+            }
+
+            .form-actions {
+                align-items: stretch;
+                flex-direction: column;
+            }
+
+            .submit-button,
+            .cancel-button {
+                text-align: center;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="sidebar">
+        <h2>InfraWatch</h2>
+        <p>IT Monitoring System</p>
+
+        <a href="/">Dashboard</a>
+        <a href="/devices">Devices</a>
+        <a href="/monitoring">Monitoring</a>
+        <a href="/alerts">Alerts</a>
+        <a href="/helpdesk">Helpdesk</a>
+    </div>
+
+    <div class="main">
+
+        <div class="ticket-heading">
+            <h1>Create Support Ticket</h1>
+            <p>Submit a technical issue to the IT support team.</p>
+        </div>
+
+        <div class="ticket-container">
+
+            <form method="POST"
+                  action="/add-ticket"
+                  class="ticket-form">
+
+                <div class="form-group">
+
+                    <label for="user_name">User Name</label>
+
+                    <input
+                        type="text"
+                        id="user_name"
+                        name="user_name"
+                        placeholder="Enter your name"
+                        minlength="2"
+                        maxlength="50"
+                        required
+                    >
+
+                </div>
+
+                <div class="form-group">
+
+                    <label for="problem">Problem Description</label>
+
+                    <textarea
+                        id="problem"
+                        name="problem"
+                        placeholder="Describe your technical problem..."
+                        minlength="5"
+                        maxlength="500"
+                        required
+                    ></textarea>
+
+                    <p class="form-note">
+                        Maximum 500 characters.
+                    </p>
+
+                </div>
+
+                <div class="form-group">
+
+                    <label for="priority">Priority</label>
+
+                    <select id="priority"
+                            name="priority"
+                            required>
+
+                        <option value="" disabled selected>
+                            Select Priority
+                        </option>
+
+                        <option value="Low">Low</option>
+                        <option value="Medium">Medium</option>
+                        <option value="High">High</option>
+
+                    </select>
+
+                </div>
+
+                <div class="form-group">
+
+                    <label for="assigned_to">Assigned To</label>
+
+                    <select id="assigned_to"
+                            name="assigned_to">
+
+                        <option value="Unassigned" selected>
+                            Unassigned
+                        </option>
+
+                        {% for staff in staff_members %}
+
+                        <option value="{{ staff }}">
+                            {{ staff }}
+                        </option>
+
+                        {% endfor %}
+
+                    </select>
+
+                </div>
+
+                <div class="form-actions">
+
+                    <button type="submit" class="submit-button">
+                        Submit Ticket
+                    </button>
+
+                    <a href="/helpdesk" class="cancel-button">
+                        Cancel
+                    </a>
+
+                </div>
+
+            </form>
+
+        </div>
+
+    </div>
+
+</body>
+</html>

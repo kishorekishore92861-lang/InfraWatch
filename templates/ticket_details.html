@@ -1,0 +1,192 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>InfraWatch - Ticket Details</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+
+    <style>
+        .ticket-container {
+            max-width: 850px;
+            margin: 40px auto;
+            padding: 25px;
+        }
+
+        .ticket-card {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 3px 12px rgba(0,0,0,0.08);
+        }
+
+        .ticket-card h2 {
+            margin-bottom: 10px;
+        }
+
+        .ticket-id {
+            color: #64748b;
+            margin-bottom: 25px;
+        }
+
+        .details-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 20px;
+        }
+
+        .detail-item {
+            padding: 15px;
+            background: #f8fafc;
+            border-radius: 8px;
+            border: 1px solid #e2e8f0;
+        }
+
+        .detail-item label {
+            display: block;
+            color: #64748b;
+            font-size: 13px;
+            margin-bottom: 8px;
+        }
+
+        .detail-item strong {
+            color: #1e293b;
+            font-size: 15px;
+            overflow-wrap: anywhere;
+        }
+
+        .problem-box {
+            grid-column: 1 / -1;
+        }
+
+        .back-button {
+            display: inline-block;
+            margin-top: 25px;
+            padding: 11px 20px;
+            background: #2563eb;
+            color: white;
+            text-decoration: none;
+            border-radius: 7px;
+        }
+
+        .back-button:hover {
+            background: #1d4ed8;
+        }
+
+        @media (max-width: 600px) {
+            .details-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .problem-box {
+                grid-column: auto;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="ticket-container">
+
+    <div class="ticket-card">
+
+        <h2>Ticket Details</h2>
+
+        <p class="ticket-id">
+            Complete information about this support request.
+        </p>
+
+        <h3>Support Request #{{ ticket[0] }}</h3>
+
+        <div class="details-grid">
+
+            <div class="detail-item">
+                <label>Ticket ID</label>
+                <strong>{{ ticket[0] }}</strong>
+            </div>
+
+            <div class="detail-item">
+                <label>User Name</label>
+                <strong>{{ ticket[1] }}</strong>
+            </div>
+
+            <div class="detail-item problem-box">
+                <label>Problem Description</label>
+                <strong>{{ ticket[2] }}</strong>
+            </div>
+
+            <div class="detail-item">
+                <label>Priority</label>
+                <strong>{{ ticket[3] }}</strong>
+            </div>
+
+            <div class="detail-item">
+                <label>Status</label>
+                <strong>{{ ticket[4] }}</strong>
+            </div>
+
+            <div class="detail-item">
+                <label>Assigned To</label>
+                <strong>{{ ticket[6] or "Unassigned" }}</strong>
+            </div>
+
+            <div class="detail-item">
+                <label>Created Time</label>
+                <strong>{{ ticket[5] }}</strong>
+            </div>
+
+            <div class="detail-item">
+                <label>Closed Time</label>
+                <strong>{{ ticket[7] or "Not Closed" }}</strong>
+            </div>
+
+            <div class="detail-item">
+                <label>Resolution Time</label>
+
+                <strong>
+                    {% if ticket[8] is not none %}
+                        {% set total = ticket[8] %}
+                        {% set days = total // 86400 %}
+                        {% set hours = (total % 86400) // 3600 %}
+                        {% set minutes = (total % 3600) // 60 %}
+                        {% set seconds = total % 60 %}
+
+                        {% if days > 0 %}
+                            {{ days }} days
+                        {% endif %}
+
+                        {% if hours > 0 %}
+                            {{ hours }} hours
+                        {% endif %}
+
+                        {% if minutes > 0 %}
+                            {{ minutes }} minutes
+                        {% endif %}
+
+                        {% if seconds > 0 %}
+                            {{ seconds }} seconds
+                        {% endif %}
+
+                        {% if total == 0 %}
+                            Less than a minute
+                        {% endif %}
+                    {% else %}
+                        Pending
+                    {% endif %}
+                </strong>
+            </div>
+
+        </div>
+
+        <a href="/helpdesk" class="back-button">
+            Back to Helpdesk
+        </a>
+
+    </div>
+
+</div>
+
+</body>
+</html>

@@ -1,0 +1,563 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>InfraWatch - Monitoring</title>
+
+    <meta http-equiv="refresh" content="60">
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+
+    <!-- CHART.JS -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        .chart-container {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 10px;
+            max-width: 800px;
+        }
+
+        .chart-box {
+            position: relative;
+            height: 300px;
+            width: 100%;
+        }
+
+        .chart-error {
+            color: red;
+            padding: 10px;
+        }
+
+        .history-filter {
+            background: white;
+            padding: 20px;
+            margin: 15px 0;
+            border-radius: 10px;
+        }
+
+        .history-filter input,
+        .history-filter select {
+            padding: 10px;
+            margin: 5px;
+            min-width: 180px;
+        }
+
+        .history-filter button {
+            padding: 10px 18px;
+            margin: 5px;
+            cursor: pointer;
+        }
+
+        .clear-filter {
+            margin: 5px;
+            padding: 10px;
+            display: inline-block;
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- SIDEBAR -->
+
+    <div class="sidebar">
+        <h2>InfraWatch</h2>
+        <p>IT Monitoring System</p>
+
+        <a href="/">Dashboard</a>
+        <a href="/devices">Devices</a>
+        <a href="/monitoring">Monitoring</a>
+        <a href="/alerts">Alerts</a>
+        <a href="/helpdesk">Helpdesk</a>
+    </div>
+
+
+    <div class="main">
+
+        <h1>Monitoring Dashboard</h1>
+
+        <p>
+            View device connection status and monitoring statistics.
+        </p>
+
+
+        <!-- MONITORING SUMMARY CARDS -->
+
+        <div class="cards">
+
+            <div class="card">
+                <h3>Total Checks</h3>
+                <h2>{{ total_checks }}</h2>
+            </div>
+
+            <div class="card">
+                <h3>Online Checks</h3>
+                <h2>{{ online_checks }}</h2>
+            </div>
+
+            <div class="card">
+                <h3>Offline Checks</h3>
+                <h2>{{ offline_checks }}</h2>
+            </div>
+
+            <div class="card">
+                <h3>Success Percentage</h3>
+                <h2>{{ success_percentage }}%</h2>
+            </div>
+
+        </div>
+
+
+        <!-- LAST MONITORING CHECK -->
+
+        <h2>Last Monitoring Check</h2>
+
+        <div class="card">
+
+            <h3>Last Check Time</h3>
+
+            <p>
+                {% if last_check_time %}
+                    {{ last_check_time }}
+                {% else %}
+                    No monitoring check performed yet.
+                {% endif %}
+            </p>
+
+        </div>
+
+
+        <!-- MANUAL MONITORING -->
+
+        <h2>Run Device Monitoring</h2>
+
+        <form action="/run-monitoring" method="POST">
+
+            <button type="submit">
+                Run Monitoring Check
+            </button>
+
+        </form>
+
+        <br>
+
+
+        <!-- CHART 1: ONLINE VS OFFLINE -->
+
+        <h2>Online vs Offline Monitoring Checks</h2>
+
+        <div class="chart-container">
+
+            <div class="chart-box">
+                <canvas id="statusChart"></canvas>
+            </div>
+
+        </div>
+
+
+        <!-- CHART 2: DEVICE AVAILABILITY -->
+
+        <h2>Device Availability</h2>
+
+        <div class="chart-container">
+
+            <div class="chart-box">
+                <canvas id="deviceChart"></canvas>
+            </div>
+
+        </div>
+
+
+        <!-- CHART 3: MONITORING PERFORMANCE -->
+
+        <h2>Recent Monitoring Performance</h2>
+
+        <div class="chart-container">
+
+            <div class="chart-box">
+                <canvas id="performanceChart"></canvas>
+            </div>
+
+        </div>
+
+
+        <!-- DEVICE STATUS OVERVIEW -->
+
+        <h2>Device Status Overview</h2>
+
+        <table border="1" cellpadding="12">
+
+            <tr>
+                <th>Device Name</th>
+                <th>IP Address</th>
+                <th>Current Status</th>
+                <th>Last Check Time</th>
+            </tr>
+
+            {% for device in device_status %}
+
+            <tr>
+
+                <td>{{ device[0] }}</td>
+
+                <td>{{ device[1] }}</td>
+
+                <td>
+
+                    {% if device[2] == 'Online' %}
+
+                        <strong style="color: green;">
+                            Online
+                        </strong>
+
+                    {% elif device[2] == 'Offline' %}
+
+                        <strong style="color: red;">
+                            Offline
+                        </strong>
+
+                    {% else %}
+
+                        <strong>
+                            Not Checked
+                        </strong>
+
+                    {% endif %}
+
+                </td>
+
+                <td>
+                    {{ device[3] or 'Not Checked' }}
+                </td>
+
+            </tr>
+
+            {% else %}
+
+            <tr>
+                <td colspan="4">
+                    No devices registered.
+                </td>
+            </tr>
+
+            {% endfor %}
+
+        </table>
+
+        <br>
+
+
+        <!-- MONITORING HISTORY -->
+
+        <h2>Monitoring History Records</h2>
+
+        <!-- SEARCH AND FILTER FORM -->
+
+        <div class="history-filter">
+
+            <form action="/monitoring" method="GET">
+
+                <label>Search Device:</label>
+
+                <input
+                    type="text"
+                    name="search"
+                    placeholder="Enter device name or IP address"
+                    value="{{ search_query }}"
+                >
+
+                <label>Filter Status:</label>
+
+                <select name="status">
+
+                    <option value="All"
+                        {% if status_filter == 'All' %}selected{% endif %}>
+                        All Status
+                    </option>
+
+                    <option value="Online"
+                        {% if status_filter == 'Online' %}selected{% endif %}>
+                        Online
+                    </option>
+
+                    <option value="Offline"
+                        {% if status_filter == 'Offline' %}selected{% endif %}>
+                        Offline
+                    </option>
+
+                </select>
+
+                <button type="submit">
+                    Search / Filter
+                </button>
+
+                <a href="/monitoring" class="clear-filter">
+                    Clear
+                </a>
+
+            </form>
+
+        </div>
+
+
+        <p>
+            Showing {{ history|length }} monitoring records.
+        </p>
+
+
+        <!-- MONITORING HISTORY TABLE -->
+
+        <table border="1" cellpadding="12">
+
+            <tr>
+                <th>Device Name</th>
+                <th>IP Address</th>
+                <th>Status</th>
+                <th>Check Time</th>
+            </tr>
+
+            {% for record in history %}
+
+            <tr>
+
+                <td>{{ record[0] }}</td>
+
+                <td>{{ record[1] }}</td>
+
+                <td>
+
+                    {% if record[2] == 'Online' %}
+
+                        <strong style="color: green;">
+                            Online
+                        </strong>
+
+                    {% else %}
+
+                        <strong style="color: red;">
+                            Offline
+                        </strong>
+
+                    {% endif %}
+
+                </td>
+
+                <td>{{ record[3] }}</td>
+
+            </tr>
+
+            {% else %}
+
+            <tr>
+                <td colspan="4">
+                    No monitoring records found.
+                </td>
+            </tr>
+
+            {% endfor %}
+
+        </table>
+
+        <br>
+
+        <p>
+            <strong>Note:</strong>
+            Success Percentage represents historical online
+            checks divided by total monitoring checks.
+        </p>
+
+    </div>
+
+
+    <!-- FLASK CHART DATA -->
+
+    <script type="application/json" id="status-data">
+        {{ {
+            "labels": chart_status_labels,
+            "values": chart_status_values
+        } | tojson }}
+    </script>
+
+    <script type="application/json" id="device-data">
+        {{ {
+            "labels": device_chart_labels,
+            "values": device_chart_values
+        } | tojson }}
+    </script>
+
+    <script type="application/json" id="performance-data">
+        {{ {
+            "labels": performance_labels,
+            "values": performance_values
+        } | tojson }}
+    </script>
+
+
+    <!-- CHART JAVASCRIPT -->
+
+    <script>
+
+        document.addEventListener("DOMContentLoaded", function () {
+
+            // CHECK CHART.JS
+
+            if (typeof Chart === "undefined") {
+
+                document.querySelectorAll(".chart-container")
+                    .forEach(function(container) {
+
+                        container.innerHTML =
+                            '<p class="chart-error">Chart.js could not load. Check your internet connection.</p>';
+
+                    });
+
+                return;
+            }
+
+
+            // READ FLASK DATA
+
+            const statusData = JSON.parse(
+                document.getElementById("status-data").textContent
+            );
+
+            const deviceData = JSON.parse(
+                document.getElementById("device-data").textContent
+            );
+
+            const performanceData = JSON.parse(
+                document.getElementById("performance-data").textContent
+            );
+
+
+            // CHART 1: ONLINE VS OFFLINE
+
+            new Chart(
+                document.getElementById("statusChart"),
+                {
+                    type: "doughnut",
+
+                    data: {
+                        labels: statusData.labels,
+
+                        datasets: [{
+                            label: "Monitoring Checks",
+
+                            data: statusData.values,
+
+                            backgroundColor: [
+                                "#28a745",
+                                "#dc3545"
+                            ],
+
+                            borderWidth: 1
+                        }]
+                    },
+
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false
+                    }
+                }
+            );
+
+
+            // CHART 2: DEVICE AVAILABILITY
+
+            new Chart(
+                document.getElementById("deviceChart"),
+                {
+                    type: "bar",
+
+                    data: {
+                        labels: deviceData.labels,
+
+                        datasets: [{
+                            label: "Device Status (1 = Online, 0 = Offline)",
+
+                            data: deviceData.values,
+
+                            backgroundColor: deviceData.values.map(
+                                function(value) {
+
+                                    return value === 1
+                                        ? "#28a745"
+                                        : "#dc3545";
+
+                                }
+                            )
+                        }]
+                    },
+
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+
+                        scales: {
+                            y: {
+                                min: 0,
+                                max: 1,
+
+                                ticks: {
+                                    stepSize: 1
+                                }
+                            }
+                        }
+                    }
+                }
+            );
+
+
+            // CHART 3: RECENT MONITORING PERFORMANCE
+
+            new Chart(
+                document.getElementById("performanceChart"),
+                {
+                    type: "line",
+
+                    data: {
+                        labels: performanceData.labels,
+
+                        datasets: [{
+                            label: "Monitoring Result (1 = Online, 0 = Offline)",
+
+                            data: performanceData.values,
+
+                            borderColor: "#007bff",
+
+                            backgroundColor: "rgba(0, 123, 255, 0.15)",
+
+                            fill: true,
+
+                            tension: 0.3
+                        }]
+                    },
+
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+
+                        scales: {
+                            y: {
+                                min: 0,
+                                max: 1,
+
+                                ticks: {
+                                    stepSize: 1
+                                }
+                            }
+                        }
+                    }
+                }
+            );
+
+        });
+
+    </script>
+
+</body>
+</html>

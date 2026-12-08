@@ -1,0 +1,53 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>InfraWatch - Delete Device</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+
+    <div class="sidebar">
+        <h2>InfraWatch</h2>
+        <p>IT Monitoring System</p>
+
+        <a href="/">Dashboard</a>
+        <a href="/devices">Devices</a>
+        <a href="/monitoring">Monitoring</a>
+        <a href="/alerts">Alerts</a>
+        <a href="/helpdesk">Helpdesk</a>
+    </div>
+
+    <div class="main">
+
+        <h1>Delete Device</h1>
+
+        <h3>Are you sure you want to delete this device?</h3>
+
+        <p>
+            <strong>Device Name:</strong> {{ device[1] }}
+        </p>
+
+        <p>
+            <strong>IP Address:</strong> {{ device[2] }}
+        </p>
+
+        <p>This action cannot be undone.</p>
+
+        <form method="POST">
+
+            <button type="submit">
+                Yes, Delete Device
+            </button>
+
+            <a href="/devices">Cancel</a>
+
+        </form>
+
+    </div>
+
+</body>
+</html>

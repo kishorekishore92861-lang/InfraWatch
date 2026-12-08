@@ -1,0 +1,559 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>InfraWatch Dashboard</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        .dashboard-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+            margin-bottom: 25px;
+        }
+
+        .dashboard-header p {
+            color: #777;
+        }
+
+        .dashboard-badge {
+            background: #e8f5e9;
+            color: #16803c;
+            padding: 9px 16px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: bold;
+        }
+
+        .dashboard-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+            gap: 18px;
+            margin-bottom: 30px;
+        }
+
+        .dashboard-card {
+            background: white;
+            padding: 22px;
+            border-radius: 12px;
+            border-left: 5px solid #2563eb;
+            box-shadow: 0 3px 12px rgba(0,0,0,0.07);
+            transition: transform 0.2s;
+        }
+
+        .dashboard-card:hover {
+            transform: translateY(-4px);
+        }
+
+        .dashboard-card h3 {
+            font-size: 14px;
+            color: #666;
+            margin: 0 0 12px;
+        }
+
+        .dashboard-card h2 {
+            font-size: 30px;
+            margin: 0;
+            color: #222;
+        }
+
+        .card-blue { border-left-color: #2563eb; }
+        .card-green { border-left-color: #16a34a; }
+        .card-red { border-left-color: #dc2626; }
+        .card-orange { border-left-color: #ea580c; }
+        .card-purple { border-left-color: #9333ea; }
+
+        .dashboard-section {
+            background: white;
+            padding: 22px;
+            border-radius: 12px;
+            margin-bottom: 25px;
+            box-shadow: 0 3px 12px rgba(0,0,0,0.06);
+        }
+
+        .dashboard-section h2 {
+            margin-top: 0;
+            margin-bottom: 20px;
+            font-size: 20px;
+        }
+
+        .chart-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 20px;
+            margin-bottom: 25px;
+        }
+
+        .chart-container {
+            position: relative;
+            height: 280px;
+            width: 100%;
+        }
+
+        .dashboard-table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 600px;
+        }
+
+        .dashboard-table th,
+        .dashboard-table td {
+            padding: 13px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+
+        .dashboard-table th {
+            background: #f4f6f9;
+            color: #444;
+        }
+
+        .dashboard-table tr:hover {
+            background: #f8fafc;
+        }
+
+        .table-wrapper {
+            overflow-x: auto;
+        }
+
+        .status-label {
+            display: inline-block;
+            padding: 5px 11px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .status-open {
+            background: #fee2e2;
+            color: #b91c1c;
+        }
+
+        .status-progress {
+            background: #fef3c7;
+            color: #92400e;
+        }
+
+        .status-closed {
+            background: #dcfce7;
+            color: #166534;
+        }
+
+        .priority-high {
+            color: #dc2626;
+            font-weight: bold;
+        }
+
+        .priority-medium {
+            color: #ea580c;
+            font-weight: bold;
+        }
+
+        .priority-low {
+            color: #16a34a;
+            font-weight: bold;
+        }
+
+        .view-all {
+            display: inline-block;
+            margin-top: 15px;
+            color: #2563eb;
+            text-decoration: none;
+            font-weight: bold;
+        }
+
+        .view-all:hover {
+            text-decoration: underline;
+        }
+
+        .empty-message {
+            text-align: center;
+            padding: 25px;
+            color: #888;
+        }
+
+        .system-message {
+            background: #eff6ff;
+            border-left: 5px solid #2563eb;
+            padding: 18px;
+            border-radius: 8px;
+            color: #1e40af;
+        }
+
+        .refresh-info {
+            font-size: 12px;
+            color: #777;
+            margin-top: 8px;
+        }
+
+        @media (max-width: 850px) {
+            .chart-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 600px) {
+            .dashboard-cards {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 10px;
+            }
+
+            .dashboard-card {
+                padding: 15px;
+            }
+
+            .dashboard-card h2 {
+                font-size: 24px;
+            }
+
+            .dashboard-card h3 {
+                font-size: 12px;
+            }
+
+            .dashboard-section {
+                padding: 15px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="sidebar">
+        <h2>InfraWatch</h2>
+        <p>IT Monitoring System</p>
+
+        <a href="/">Dashboard</a>
+        <a href="/devices">Devices</a>
+        <a href="/monitoring">Monitoring</a>
+        <a href="/alerts">Alerts</a>
+        <a href="/helpdesk">Helpdesk</a>
+    </div>
+
+    <div class="main">
+
+        <div class="dashboard-header">
+            <div>
+                <h1>Infrastructure Dashboard</h1>
+                <p>Monitor your IT infrastructure and support activities.</p>
+                <p class="refresh-info">
+                    Dashboard automatically refreshes every 30 seconds.
+                </p>
+            </div>
+
+            <span class="dashboard-badge">● System Dashboard</span>
+        </div>
+
+        {% set offline_devices = total_devices - online_devices %}
+
+        <!-- DEVICE OVERVIEW -->
+        <h2>Device Overview</h2>
+
+        <div class="dashboard-cards">
+
+            <div class="dashboard-card card-blue">
+                <h3>Total Devices</h3>
+                <h2>{{ total_devices }}</h2>
+            </div>
+
+            <div class="dashboard-card card-green">
+                <h3>Online Devices</h3>
+                <h2>{{ online_devices }}</h2>
+            </div>
+
+            <div class="dashboard-card card-red">
+                <h3>Offline Devices</h3>
+                <h2>{{ offline_devices }}</h2>
+            </div>
+
+        </div>
+
+        <!-- ALERT OVERVIEW -->
+        <h2>Alert Overview</h2>
+
+        <div class="dashboard-cards">
+
+            <div class="dashboard-card card-purple">
+                <h3>Total Alerts</h3>
+                <h2>{{ total_alerts }}</h2>
+            </div>
+
+            <div class="dashboard-card card-red">
+                <h3>Active Alerts</h3>
+                <h2>{{ active_alerts }}</h2>
+            </div>
+
+            <div class="dashboard-card card-green">
+                <h3>Resolved Alerts</h3>
+                <h2>{{ resolved_alerts }}</h2>
+            </div>
+
+        </div>
+
+        <!-- HELPDESK OVERVIEW -->
+        <h2>Helpdesk Overview</h2>
+
+        <div class="dashboard-cards">
+
+            <div class="dashboard-card card-blue">
+                <h3>Total Tickets</h3>
+                <h2>{{ total_tickets }}</h2>
+            </div>
+
+            <div class="dashboard-card card-red">
+                <h3>Open Tickets</h3>
+                <h2>{{ open_tickets }}</h2>
+            </div>
+
+            <div class="dashboard-card card-orange">
+                <h3>In Progress Tickets</h3>
+                <h2>{{ in_progress_tickets }}</h2>
+            </div>
+
+            <div class="dashboard-card card-green">
+                <h3>Closed Tickets</h3>
+                <h2>{{ closed_tickets }}</h2>
+            </div>
+
+            <div class="dashboard-card card-purple">
+                <h3>Ticket Resolution Rate</h3>
+                <h2>{{ ticket_resolution_rate }}%</h2>
+            </div>
+
+        </div>
+
+        <!-- TICKET ACTIVITY SUMMARY -->
+        <h2>Ticket Activity Summary</h2>
+
+        <div class="dashboard-cards">
+
+            <div class="dashboard-card card-blue">
+                <h3>Tickets Created Today</h3>
+                <h2>{{ tickets_created_today }}</h2>
+            </div>
+
+            <div class="dashboard-card card-purple">
+                <h3>Tickets Created This Month</h3>
+                <h2>{{ tickets_created_month }}</h2>
+            </div>
+
+            <div class="dashboard-card card-green">
+                <h3>Tickets Closed Today</h3>
+                <h2>{{ tickets_closed_today }}</h2>
+            </div>
+
+            <div class="dashboard-card card-orange">
+                <h3>Pending Tickets</h3>
+                <h2>{{ pending_tickets }}</h2>
+            </div>
+
+        </div>
+
+        <!-- CHARTS -->
+        <div class="chart-grid">
+
+            <div class="dashboard-section">
+                <h2>Device Status</h2>
+
+                <div class="chart-container">
+                    <canvas
+                        id="deviceChart"
+                        data-online="{{ online_devices }}"
+                        data-offline="{{ offline_devices }}">
+                    </canvas>
+                </div>
+            </div>
+
+            <div class="dashboard-section">
+                <h2>Helpdesk Ticket Status</h2>
+
+                <div class="chart-container">
+                    <canvas
+                        id="ticketChart"
+                        data-open="{{ open_tickets }}"
+                        data-progress="{{ in_progress_tickets }}"
+                        data-closed="{{ closed_tickets }}">
+                    </canvas>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- RECENT TICKETS -->
+        <div class="dashboard-section">
+
+            <h2>Recent Support Tickets</h2>
+
+            <div class="table-wrapper">
+
+                <table class="dashboard-table">
+
+                    <thead>
+                        <tr>
+                            <th>User Name</th>
+                            <th>Problem</th>
+                            <th>Priority</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+
+                        {% for ticket in recent_tickets %}
+
+                        <tr>
+                            <td>{{ ticket[0] }}</td>
+                            <td>{{ ticket[1] }}</td>
+
+                            <td>
+                                {% if ticket[2]|lower == 'high' %}
+                                    <span class="priority-high">{{ ticket[2] }}</span>
+                                {% elif ticket[2]|lower == 'medium' %}
+                                    <span class="priority-medium">{{ ticket[2] }}</span>
+                                {% else %}
+                                    <span class="priority-low">{{ ticket[2] }}</span>
+                                {% endif %}
+                            </td>
+
+                            <td>
+                                {% if ticket[3]|lower == 'closed' %}
+                                    <span class="status-label status-closed">Closed</span>
+                                {% elif ticket[3]|lower == 'in progress' %}
+                                    <span class="status-label status-progress">In Progress</span>
+                                {% else %}
+                                    <span class="status-label status-open">{{ ticket[3] }}</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+
+                        {% else %}
+
+                        <tr>
+                            <td colspan="4" class="empty-message">
+                                No support tickets available.
+                            </td>
+                        </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+            <a href="/helpdesk" class="view-all">
+                View All Support Tickets →
+            </a>
+
+        </div>
+
+        <!-- SYSTEM OVERVIEW -->
+        <div class="dashboard-section">
+
+            <h2>System Overview</h2>
+
+            <div class="system-message">
+                <strong>InfraWatch Infrastructure Monitoring</strong>
+
+                <p>
+                    Your dashboard provides an overview of device
+                    availability, alerts and helpdesk activities.
+                </p>
+            </div>
+
+        </div>
+
+    </div>
+
+    <script>
+
+        function createDashboardChart(elementId, labels, values, colors) {
+
+            const canvas = document.getElementById(elementId);
+
+            if (!canvas) {
+                return;
+            }
+
+            return new Chart(canvas, {
+                type: 'doughnut',
+
+                data: {
+                    labels: labels,
+
+                    datasets: [{
+                        data: values,
+                        backgroundColor: colors,
+                        borderWidth: 2,
+                        borderColor: '#ffffff',
+                        hoverOffset: 8
+                    }]
+                },
+
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+
+                    plugins: {
+                        legend: {
+                            position: 'bottom'
+                        }
+                    },
+
+                    cutout: '65%'
+                }
+            });
+        }
+
+        // DEVICE STATUS CHART
+        const deviceCanvas = document.getElementById('deviceChart');
+
+        if (deviceCanvas) {
+
+            const online = Number(deviceCanvas.dataset.online);
+            const offline = Number(deviceCanvas.dataset.offline);
+
+            createDashboardChart(
+                'deviceChart',
+                ['Online', 'Offline'],
+                [online, offline],
+                ['#16a34a', '#dc2626']
+            );
+        }
+
+        // HELPDESK TICKET STATUS CHART
+        const ticketCanvas = document.getElementById('ticketChart');
+
+        if (ticketCanvas) {
+
+            const open = Number(ticketCanvas.dataset.open);
+            const progress = Number(ticketCanvas.dataset.progress);
+            const closed = Number(ticketCanvas.dataset.closed);
+
+            createDashboardChart(
+                'ticketChart',
+                ['Open', 'In Progress', 'Closed'],
+                [open, progress, closed],
+                ['#dc2626', '#f59e0b', '#16a34a']
+            );
+        }
+
+        // AUTOMATIC DASHBOARD REFRESH
+        setTimeout(function() {
+            window.location.reload();
+        }, 30000);
+
+    </script>
+
+</body>
+</html>

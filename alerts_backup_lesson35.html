@@ -1,0 +1,73 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>InfraWatch - Alerts</title>
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+    <div class="sidebar">
+        <h2>InfraWatch</h2>
+        <p>IT Monitoring System</p>
+
+        <a href="/">Dashboard</a>
+        <a href="/devices">Devices</a>
+        <a href="/monitoring">Monitoring</a>
+        <a href="/alerts">Alerts</a>
+        <a href="/helpdesk">Helpdesk</a>
+    </div>
+
+    <div class="main">
+        <h1>System Alerts</h1>
+        <p>View detected infrastructure problems.</p>
+
+        <h3>Filter Alerts</h3>
+
+        <a href="/alerts?status=All">All</a> |
+        <a href="/alerts?status=Active">Active</a> |
+        <a href="/alerts?status=Resolved">Resolved</a>
+
+        <h3>Showing: {{ status_filter }} Alerts</h3>
+
+        <table border="1" cellpadding="12">
+            <tr>
+                <th>Device Name</th>
+                <th>IP Address</th>
+                <th>Alert Message</th>
+                <th>Alert Time</th>
+                <th>Status</th>
+                <th>Action</th>
+            </tr>
+
+            {% for alert in alerts %}
+            <tr>
+                <td>{{ alert[0] }}</td>
+                <td>{{ alert[1] }}</td>
+                <td>{{ alert[2] }}</td>
+                <td>{{ alert[3] }}</td>
+                <td>{{ alert[4] }}</td>
+
+                <td>
+                    {% if alert[4] == 'Active' %}
+                    <form action="{{ url_for('resolve_alert', alert_id=alert[5]) }}"
+                          method="POST">
+                        <button type="submit">Resolve</button>
+                    </form>
+                    {% else %}
+                    Resolved
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr>
+                <td colspan="6">No alerts found.</td>
+            </tr>
+            {% endfor %}
+
+        </table>
+    </div>
+
+</body>
+</html>

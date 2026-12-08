@@ -1,0 +1,473 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>InfraWatch - Devices</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+
+    <style>
+        .page-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+            margin-bottom: 25px;
+        }
+
+        .page-header p {
+            color: #777;
+        }
+
+        .device-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+            gap: 18px;
+            margin: 25px 0;
+        }
+
+        .device-card {
+            background: white;
+            padding: 22px;
+            border-radius: 12px;
+            border-left: 5px solid #2563eb;
+            box-shadow: 0 3px 12px rgba(0,0,0,0.07);
+        }
+
+        .device-card h3 {
+            color: #666;
+            font-size: 14px;
+            margin: 0 0 12px;
+        }
+
+        .device-card h2 {
+            margin: 0;
+            font-size: 30px;
+            color: #222;
+        }
+
+        .total-card {
+            border-left-color: #2563eb;
+        }
+
+        .online-card {
+            border-left-color: #16a34a;
+        }
+
+        .offline-card {
+            border-left-color: #dc2626;
+        }
+
+        .device-section {
+            background: white;
+            padding: 22px;
+            border-radius: 12px;
+            margin-bottom: 25px;
+            box-shadow: 0 3px 12px rgba(0,0,0,0.06);
+        }
+
+        .device-section h2 {
+            margin-top: 0;
+        }
+
+        .device-actions {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .add-device-btn {
+            display: inline-block;
+            background: #2563eb;
+            color: white;
+            padding: 11px 18px;
+            border-radius: 7px;
+            text-decoration: none;
+            font-weight: bold;
+        }
+
+        .add-device-btn:hover {
+            background: #1d4ed8;
+        }
+
+        .search-form {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .search-form input,
+        .search-form select {
+            padding: 11px;
+            border: 1px solid #ccc;
+            border-radius: 7px;
+            min-width: 180px;
+        }
+
+        .search-form button {
+            background: #2563eb;
+            color: white;
+            border: none;
+            padding: 11px 17px;
+            border-radius: 7px;
+            cursor: pointer;
+        }
+
+        .clear-btn {
+            color: #dc2626;
+            text-decoration: none;
+            padding: 10px;
+        }
+
+        .table-wrapper {
+            overflow-x: auto;
+        }
+
+        .device-table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 650px;
+        }
+
+        .device-table th,
+        .device-table td {
+            padding: 14px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+
+        .device-table th {
+            background: #f4f6f9;
+            color: #444;
+        }
+
+        .device-table tr:hover {
+            background: #f8fafc;
+        }
+
+        .device-name {
+            color: #2563eb;
+            text-decoration: none;
+            font-weight: bold;
+        }
+
+        .device-name:hover {
+            text-decoration: underline;
+        }
+
+        .status-badge {
+            display: inline-block;
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .online-status {
+            background: #dcfce7;
+            color: #166534;
+        }
+
+        .offline-status {
+            background: #fee2e2;
+            color: #b91c1c;
+        }
+
+        .unknown-status {
+            background: #e5e7eb;
+            color: #374151;
+        }
+
+        .action-link {
+            color: #2563eb;
+            text-decoration: none;
+            font-weight: bold;
+        }
+
+        .delete-link {
+            color: #dc2626;
+            text-decoration: none;
+            font-weight: bold;
+        }
+
+        .availability-box {
+            margin-top: 25px;
+            padding: 18px;
+            background: #f8fafc;
+            border-radius: 10px;
+        }
+
+        .availability-title {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-weight: bold;
+        }
+
+        .device-progress {
+            width: 100%;
+            height: 14px;
+            accent-color: #16a34a;
+        }
+
+        .empty-message {
+            text-align: center !important;
+            padding: 25px !important;
+            color: #888;
+        }
+
+        @media (max-width: 600px) {
+            .device-cards {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 10px;
+            }
+
+            .device-card {
+                padding: 15px;
+            }
+
+            .device-card h2 {
+                font-size: 24px;
+            }
+
+            .device-section {
+                padding: 15px;
+            }
+
+            .search-form input,
+            .search-form select {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="sidebar">
+        <h2>InfraWatch</h2>
+        <p>IT Monitoring System</p>
+
+        <a href="/">Dashboard</a>
+        <a href="/devices">Devices</a>
+        <a href="/monitoring">Monitoring</a>
+        <a href="/alerts">Alerts</a>
+        <a href="/helpdesk">Helpdesk</a>
+    </div>
+
+    <div class="main">
+
+        <div class="page-header">
+            <div>
+                <h1>Device Management</h1>
+                <p>Monitor and manage all registered infrastructure devices.</p>
+            </div>
+
+            <div class="device-actions">
+                <a href="/add-device" class="add-device-btn">
+                    + Add New Device
+                </a>
+            </div>
+        </div>
+
+        <!-- DEVICE STATISTICS -->
+
+        <div class="device-cards">
+
+            <div class="device-card total-card">
+                <h3>Total Devices</h3>
+                <h2>{{ total_devices }}</h2>
+            </div>
+
+            <div class="device-card online-card">
+                <h3>Online Devices</h3>
+                <h2>{{ online_devices }}</h2>
+            </div>
+
+            <div class="device-card offline-card">
+                <h3>Offline Devices</h3>
+                <h2>{{ offline_devices }}</h2>
+            </div>
+
+        </div>
+
+        <!-- DEVICE AVAILABILITY -->
+
+        {% if total_devices > 0 %}
+            {% set availability = (online_devices / total_devices * 100) | round(1) %}
+        {% else %}
+            {% set availability = 0 %}
+        {% endif %}
+
+        <div class="device-section">
+
+            <h2>Device Availability</h2>
+
+            <div class="availability-box">
+
+                <div class="availability-title">
+                    <span>Online Availability</span>
+                    <span>{{ availability }}%</span>
+                </div>
+
+                <progress
+                    class="device-progress"
+                    value="{{ availability }}"
+                    max="100">
+                </progress>
+
+            </div>
+
+        </div>
+
+        <!-- DEVICE SEARCH AND FILTER -->
+
+        <div class="device-section">
+
+            <h2>Device Status Overview</h2>
+
+            <form method="GET"
+                  action="/devices"
+                  class="search-form">
+
+                <input
+                    type="text"
+                    name="search"
+                    placeholder="Search device name or IP"
+                    value="{{ search_query }}"
+                >
+
+                <select name="status">
+
+                    <option value="All"
+                        {% if status_filter == 'All' %}selected{% endif %}>
+                        All Devices
+                    </option>
+
+                    <option value="Online"
+                        {% if status_filter == 'Online' %}selected{% endif %}>
+                        Online
+                    </option>
+
+                    <option value="Offline"
+                        {% if status_filter == 'Offline' %}selected{% endif %}>
+                        Offline
+                    </option>
+
+                </select>
+
+                <button type="submit">
+                    Search / Filter
+                </button>
+
+                <a href="/devices" class="clear-btn">
+                    Clear
+                </a>
+
+            </form>
+
+            <!-- DEVICE TABLE -->
+
+            <div class="table-wrapper">
+
+                <table class="device-table">
+
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Device Name</th>
+                            <th>IP Address</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+
+                        {% for device in devices %}
+
+                        <tr>
+
+                            <td>{{ device[0] }}</td>
+
+                            <td>
+                                <a href="/device/{{ device[0] }}"
+                                   class="device-name">
+                                    {{ device[1] }}
+                                </a>
+                            </td>
+
+                            <td>{{ device[2] }}</td>
+
+                            <td>
+
+                                {% if device[3] == 'Online' %}
+
+                                    <span class="status-badge online-status">
+                                        ● Online
+                                    </span>
+
+                                {% elif device[3] == 'Offline' %}
+
+                                    <span class="status-badge offline-status">
+                                        ● Offline
+                                    </span>
+
+                                {% else %}
+
+                                    <span class="status-badge unknown-status">
+                                        Not Checked
+                                    </span>
+
+                                {% endif %}
+
+                            </td>
+
+                            <td>
+
+                                <a href="/edit-device/{{ device[0] }}"
+                                   class="action-link">
+                                    Edit
+                                </a>
+
+                                |
+
+                                <a href="/delete-device/{{ device[0] }}"
+                                   class="delete-link"
+                                   onclick="return confirm('Are you sure you want to delete this device?');">
+                                    Delete
+                                </a>
+
+                            </td>
+
+                        </tr>
+
+                        {% else %}
+
+                        <tr>
+                            <td colspan="5" class="empty-message">
+                                No devices found.
+                            </td>
+                        </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</body>
+</html>

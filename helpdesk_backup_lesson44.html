@@ -1,0 +1,435 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>InfraWatch - Helpdesk</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        .ticket-stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+            gap: 15px;
+            margin: 25px 0;
+        }
+
+        .ticket-stat-card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+            border-left: 5px solid #3498db;
+        }
+
+        .ticket-stat-card h3 {
+            margin: 0 0 10px;
+            font-size: 15px;
+        }
+
+        .ticket-stat-card p {
+            margin: 0;
+            font-size: 28px;
+            font-weight: bold;
+        }
+
+        .chart-container {
+            background: white;
+            padding: 20px;
+            margin: 25px 0;
+            max-width: 600px;
+            height: 380px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        }
+
+        .chart-area {
+            height: 300px;
+            position: relative;
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- SIDEBAR -->
+
+    <div class="sidebar">
+        <h2>InfraWatch</h2>
+        <p>IT Monitoring System</p>
+
+        <a href="/">Dashboard</a>
+        <a href="/devices">Devices</a>
+        <a href="/monitoring">Monitoring</a>
+        <a href="/alerts">Alerts</a>
+        <a href="/helpdesk">Helpdesk</a>
+    </div>
+
+    <!-- MAIN CONTENT -->
+
+    <div class="main">
+
+        <h1>Helpdesk Tickets</h1>
+        <p>View and manage user support requests.</p>
+
+        <a href="/add-ticket">Create New Ticket</a>
+
+        <p>
+            <a href="{{ url_for('export_tickets_csv') }}"
+               class="export-button">
+                Download Helpdesk Tickets CSV
+            </a>
+        </p>
+
+        <hr>
+
+        <!-- HELP DESK STATISTICS -->
+
+        <h2>Helpdesk Dashboard Statistics</h2>
+
+        <div class="ticket-stats">
+
+            <div class="ticket-stat-card">
+                <h3>Total Tickets</h3>
+                <p>{{ total_tickets }}</p>
+            </div>
+
+            <div class="ticket-stat-card">
+                <h3>Open Tickets</h3>
+                <p>{{ open_tickets }}</p>
+            </div>
+
+            <div class="ticket-stat-card">
+                <h3>In Progress Tickets</h3>
+                <p>{{ in_progress_tickets }}</p>
+            </div>
+
+            <div class="ticket-stat-card">
+                <h3>Closed Tickets</h3>
+                <p>{{ closed_tickets }}</p>
+            </div>
+
+            <div class="ticket-stat-card">
+                <h3>Low-Priority Tickets</h3>
+                <p>{{ low_priority_tickets }}</p>
+            </div>
+
+            <div class="ticket-stat-card">
+                <h3>Medium-Priority Tickets</h3>
+                <p>{{ medium_priority_tickets }}</p>
+            </div>
+
+            <div class="ticket-stat-card">
+                <h3>High-Priority Tickets</h3>
+                <p>{{ high_priority_tickets }}</p>
+            </div>
+
+        </div>
+
+        <hr>
+
+        <!-- PRIORITY DISTRIBUTION CHART -->
+
+        <h2>Ticket Priority Distribution</h2>
+
+        <div class="chart-container">
+            <div class="chart-area">
+                <canvas
+                    id="priorityChart"
+                    data-labels='{{ priority_chart_labels | tojson }}'
+                    data-values='{{ priority_chart_values | tojson }}'>
+                </canvas>
+            </div>
+        </div>
+
+        <hr>
+
+        <!-- STATUS DISTRIBUTION CHART -->
+
+        <h2>Ticket Status Distribution</h2>
+
+        <div class="chart-container">
+            <div class="chart-area">
+                <canvas
+                    id="statusChart"
+                    data-labels='{{ status_chart_labels | tojson }}'
+                    data-values='{{ status_chart_values | tojson }}'>
+                </canvas>
+            </div>
+        </div>
+
+        <hr>
+
+        <!-- SEARCH AND FILTER -->
+
+        <h3>Search and Filter Tickets</h3>
+
+        <form action="/helpdesk" method="GET">
+
+            <input
+                type="text"
+                name="search"
+                placeholder="Search user name or problem"
+                value="{{ search_query }}"
+            >
+
+            <select name="priority">
+
+                <option value="All"
+                    {% if priority_filter == 'All' %}selected{% endif %}>
+                    All Priorities
+                </option>
+
+                <option value="Low"
+                    {% if priority_filter == 'Low' %}selected{% endif %}>
+                    Low
+                </option>
+
+                <option value="Medium"
+                    {% if priority_filter == 'Medium' %}selected{% endif %}>
+                    Medium
+                </option>
+
+                <option value="High"
+                    {% if priority_filter == 'High' %}selected{% endif %}>
+                    High
+                </option>
+
+            </select>
+
+            <select name="status">
+
+                <option value="All"
+                    {% if status_filter == 'All' %}selected{% endif %}>
+                    All Statuses
+                </option>
+
+                <option value="Open"
+                    {% if status_filter == 'Open' %}selected{% endif %}>
+                    Open
+                </option>
+
+                <option value="In Progress"
+                    {% if status_filter == 'In Progress' %}selected{% endif %}>
+                    In Progress
+                </option>
+
+                <option value="Closed"
+                    {% if status_filter == 'Closed' %}selected{% endif %}>
+                    Closed
+                </option>
+
+            </select>
+
+            <button type="submit">Apply Filters</button>
+
+            <a href="/helpdesk">Clear Filters</a>
+
+        </form>
+
+        <hr>
+
+        <!-- TICKET RECORDS -->
+
+        <h3>Ticket Records</h3>
+
+        <p>Matching Tickets: {{ tickets|length }}</p>
+
+        <table border="1" cellpadding="12">
+
+            <tr>
+                <th>Ticket ID</th>
+                <th>User Name</th>
+                <th>Problem</th>
+                <th>Priority</th>
+                <th>Status</th>
+                <th>Created Time</th>
+                <th>Action</th>
+            </tr>
+
+            {% for ticket in tickets %}
+
+            <tr>
+
+                <td>{{ ticket[0] }}</td>
+                <td>{{ ticket[1] }}</td>
+                <td>{{ ticket[2] }}</td>
+                <td>{{ ticket[3] }}</td>
+
+                <td>
+                    <form action="/update_ticket/{{ ticket[0] }}"
+                          method="POST">
+
+                        <select name="status">
+
+                            <option value="Open"
+                                {% if ticket[4] == 'Open' %}selected{% endif %}>
+                                Open
+                            </option>
+
+                            <option value="In Progress"
+                                {% if ticket[4] == 'In Progress' %}selected{% endif %}>
+                                In Progress
+                            </option>
+
+                            <option value="Closed"
+                                {% if ticket[4] == 'Closed' %}selected{% endif %}>
+                                Closed
+                            </option>
+
+                        </select>
+
+                        <button type="submit">Update</button>
+                    </form>
+                </td>
+
+                <td>{{ ticket[5] }}</td>
+
+                <td>
+                    <form action="/delete_ticket/{{ ticket[0] }}"
+                          method="POST"
+                          onsubmit="return confirm('Are you sure you want to delete this ticket?');">
+
+                        <button type="submit">Delete</button>
+                    </form>
+                </td>
+
+            </tr>
+
+            {% else %}
+
+            <tr>
+                <td colspan="7">No matching tickets found.</td>
+            </tr>
+
+            {% endfor %}
+
+        </table>
+
+    </div>
+
+    <!-- CHART SCRIPTS -->
+
+    <script>
+
+        // PRIORITY DISTRIBUTION CHART
+
+        const priorityElement = document.getElementById("priorityChart");
+
+        if (priorityElement && typeof Chart !== "undefined") {
+
+            const priorityLabels = JSON.parse(
+                priorityElement.getAttribute("data-labels")
+            );
+
+            const priorityValues = JSON.parse(
+                priorityElement.getAttribute("data-values")
+            );
+
+            new Chart(priorityElement, {
+
+                type: "doughnut",
+
+                data: {
+                    labels: priorityLabels,
+
+                    datasets: [{
+                        label: "Number of Tickets",
+                        data: priorityValues,
+
+                        backgroundColor: [
+                            "#2ecc71",
+                            "#f1c40f",
+                            "#e74c3c"
+                        ],
+
+                        borderWidth: 2,
+                        borderColor: "#ffffff"
+                    }]
+                },
+
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+
+                    plugins: {
+                        legend: {
+                            position: "bottom"
+                        },
+
+                        title: {
+                            display: true,
+                            text: "Low vs Medium vs High Priority"
+                        }
+                    }
+                }
+
+            });
+
+        }
+
+
+        // STATUS DISTRIBUTION CHART
+
+        const statusElement = document.getElementById("statusChart");
+
+        if (statusElement && typeof Chart !== "undefined") {
+
+            const statusLabels = JSON.parse(
+                statusElement.getAttribute("data-labels")
+            );
+
+            const statusValues = JSON.parse(
+                statusElement.getAttribute("data-values")
+            );
+
+            new Chart(statusElement, {
+
+                type: "doughnut",
+
+                data: {
+                    labels: statusLabels,
+
+                    datasets: [{
+                        label: "Number of Tickets",
+                        data: statusValues,
+
+                        backgroundColor: [
+                            "#3498db",
+                            "#f1c40f",
+                            "#2ecc71"
+                        ],
+
+                        borderWidth: 2,
+                        borderColor: "#ffffff"
+                    }]
+                },
+
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+
+                    plugins: {
+                        legend: {
+                            position: "bottom"
+                        },
+
+                        title: {
+                            display: true,
+                            text: "Open vs In Progress vs Closed"
+                        }
+                    }
+                }
+
+            });
+
+        }
+
+    </script>
+
+</body>
+</html>

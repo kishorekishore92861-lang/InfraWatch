@@ -1,0 +1,1214 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>InfraWatch - Helpdesk</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        .ticket-stats,
+        .workload-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+            gap: 15px;
+            margin: 25px 0;
+        }
+
+        .ticket-stat-card,
+        .workload-card,
+        .performance-card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            border-left: 5px solid #3498db;
+        }
+
+        .ticket-stat-card h3,
+        .workload-card h3,
+        .performance-card h3 {
+            margin: 0 0 10px;
+            font-size: 15px;
+        }
+
+        .ticket-stat-card p,
+        .workload-card p {
+            margin: 0;
+            font-size: 28px;
+            font-weight: bold;
+        }
+
+        .workload-card small,
+        .performance-card small {
+            display: block;
+            margin-top: 8px;
+            color: #666;
+        }
+
+        .performance-card {
+            border-left-color: #2ecc71;
+        }
+
+        .performance-card p {
+            margin: 9px 0;
+            font-size: 15px;
+        }
+
+        .performance-rate {
+            font-size: 26px !important;
+            font-weight: bold;
+            color: #27ae60;
+        }
+
+        .performance-card.has-pending {
+            border-left-color: #e67e22;
+            background: #fffaf3;
+        }
+
+        .performance-progress-container {
+            width: 100%;
+            height: 13px;
+            background: #e9ecef;
+            border-radius: 20px;
+            overflow: hidden;
+            margin: 12px 0 6px;
+        }
+
+        .performance-progress-bar {
+            height: 100%;
+            background: #27ae60;
+            border-radius: 20px;
+            transition: width 0.5s ease;
+        }
+
+        .performance-progress-label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            color: #555;
+            margin-top: 5px;
+        }
+
+        .pending-highlight {
+            display: inline-block;
+            padding: 5px 10px;
+            background: #fff0d9;
+            color: #a85b00;
+            border-radius: 5px;
+            font-weight: bold;
+        }
+
+        .no-pending {
+            display: inline-block;
+            padding: 5px 10px;
+            background: #d4edda;
+            color: #155724;
+            border-radius: 5px;
+            font-weight: bold;
+        }
+
+        .pending-row {
+            background: #fff5e6 !important;
+        }
+
+        .workload-table-container {
+            overflow-x: auto;
+            margin: 20px 0;
+        }
+
+        .workload-table,
+        .performance-table,
+        #ticketTable {
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+        }
+
+        .workload-table th,
+        .workload-table td,
+        .performance-table th,
+        .performance-table td,
+        #ticketTable th,
+        #ticketTable td {
+            padding: 13px;
+            border: 1px solid #ddd;
+            text-align: center;
+        }
+
+        .workload-table th {
+            background: #3498db;
+            color: white;
+        }
+
+        .performance-table th {
+            background: #27ae60;
+            color: white;
+        }
+
+        #ticketTable th {
+            background: #34495e;
+            color: white;
+        }
+
+        .workload-table tr:nth-child(even),
+        .performance-table tr:nth-child(even),
+        #ticketTable tr:nth-child(even) {
+            background: #f5f7fa;
+        }
+
+        .chart-container {
+            background: white;
+            padding: 20px;
+            margin: 25px 0;
+            max-width: 700px;
+            height: 380px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+
+        .chart-area {
+            height: 300px;
+            position: relative;
+        }
+
+        .view-button {
+            display: inline-block;
+            padding: 7px 12px;
+            margin: 3px;
+            background: #3498db;
+            color: white;
+            text-decoration: none;
+            border-radius: 4px;
+        }
+
+        .view-button:hover {
+            background: #2980b9;
+        }
+
+        .ticket-id-search {
+            margin: 15px 0;
+        }
+
+        .ticket-id-search input {
+            padding: 10px;
+            width: 250px;
+            max-width: 100%;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+        }
+
+        .search-help {
+            color: #666;
+            font-size: 13px;
+        }
+
+        .priority-low,
+        .priority-medium,
+        .priority-high,
+        .status-open,
+        .status-progress,
+        .status-closed {
+            display: inline-block;
+            padding: 6px 12px;
+            border-radius: 5px;
+            font-weight: bold;
+        }
+
+        .priority-low {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .priority-medium {
+            background: #fff3cd;
+            color: #856404;
+        }
+
+        .priority-high {
+            background: #f8d7da;
+            color: #721c24;
+        }
+
+        .status-open {
+            background: #d1ecf1;
+            color: #0c5460;
+        }
+
+        .status-progress {
+            background: #fff3cd;
+            color: #856404;
+        }
+
+        .status-closed {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .sort-select {
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            margin: 5px;
+        }
+
+        .pagination-container {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 15px;
+            margin: 20px 0;
+            padding: 15px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+
+        .pagination-container select {
+            padding: 8px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+        }
+
+        .pagination-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            align-items: center;
+        }
+
+        .pagination-buttons a,
+        .pagination-buttons span {
+            display: inline-block;
+            padding: 8px 13px;
+            border: 1px solid #3498db;
+            border-radius: 5px;
+            text-decoration: none;
+            color: #3498db;
+            background: white;
+        }
+
+        .pagination-buttons a:hover {
+            background: #3498db;
+            color: white;
+        }
+
+        .pagination-buttons .active-page {
+            background: #3498db;
+            color: white;
+            font-weight: bold;
+        }
+
+        .pagination-buttons .disabled-page {
+            color: #999;
+            border-color: #ccc;
+            pointer-events: none;
+        }
+
+        .assignment-form {
+            min-width: 150px;
+        }
+
+        .assignment-form select {
+            padding: 7px;
+            width: 100%;
+            margin-bottom: 6px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+        }
+
+        .assignment-form button {
+            padding: 7px 12px;
+            background: #3498db;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        .assignment-form button:hover {
+            background: #2980b9;
+        }
+
+        .resolution-time {
+            color: #218838;
+            font-weight: bold;
+            white-space: nowrap;
+        }
+
+        .not-recorded {
+            color: #888;
+            font-style: italic;
+        }
+
+        .pagination-container a {
+            cursor: pointer;
+        }
+
+        /* AVERAGE RESOLUTION TIME CARD */
+
+        .average-resolution-card {
+            border-left-color: #8e44ad;
+        }
+
+        .average-resolution-card p {
+            font-size: 20px;
+            line-height: 1.6;
+            color: #8e44ad;
+        }
+
+        .average-resolution-card small {
+            display: block;
+            margin-top: 8px;
+            color: #666;
+        }
+
+        @media (max-width: 600px) {
+            .chart-container {
+                height: 330px;
+                padding: 12px;
+            }
+
+            .chart-area {
+                height: 260px;
+            }
+
+            .ticket-stat-card p {
+                font-size: 23px;
+            }
+
+            #ticketTable th,
+            #ticketTable td {
+                padding: 9px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="sidebar">
+    <h2>InfraWatch</h2>
+    <p>IT Monitoring System</p>
+
+    <a href="/">Dashboard</a>
+    <a href="/devices">Devices</a>
+    <a href="/monitoring">Monitoring</a>
+    <a href="/alerts">Alerts</a>
+    <a href="/helpdesk">Helpdesk</a>
+</div>
+
+<div class="main">
+
+    <h1>Helpdesk Tickets</h1>
+    <p>View and manage user support requests.</p>
+
+    <a href="/add-ticket">Create New Ticket</a>
+
+    <a href="{{ url_for('export_tickets_csv') }}"
+       class="export-button"
+       id="exportTicketsLink">
+        Download Helpdesk Tickets CSV
+    </a>
+
+    <hr>
+
+    <h2>Helpdesk Dashboard Statistics</h2>
+
+    <div class="ticket-stats">
+
+        <div class="ticket-stat-card">
+            <h3>Total Tickets</h3>
+            <p>{{ total_tickets }}</p>
+        </div>
+
+        <div class="ticket-stat-card">
+            <h3>Open Tickets</h3>
+            <p>{{ open_tickets }}</p>
+        </div>
+
+        <div class="ticket-stat-card">
+            <h3>In Progress Tickets</h3>
+            <p>{{ in_progress_tickets }}</p>
+        </div>
+
+        <div class="ticket-stat-card">
+            <h3>Closed Tickets</h3>
+            <p>{{ closed_tickets }}</p>
+        </div>
+
+        <div class="ticket-stat-card">
+            <h3>Low-Priority Tickets</h3>
+            <p>{{ low_priority_tickets }}</p>
+        </div>
+
+        <div class="ticket-stat-card">
+            <h3>Medium-Priority Tickets</h3>
+            <p>{{ medium_priority_tickets }}</p>
+        </div>
+
+        <div class="ticket-stat-card">
+            <h3>High-Priority Tickets</h3>
+            <p>{{ high_priority_tickets }}</p>
+        </div>
+
+        <!-- AVERAGE RESOLUTION TIME -->
+
+        <div class="ticket-stat-card average-resolution-card">
+            <h3>Average Ticket Resolution Time</h3>
+
+            {% set avg_seconds = average_resolution_seconds | int %}
+            {% set avg_days = avg_seconds // 86400 %}
+            {% set avg_hours = (avg_seconds % 86400) // 3600 %}
+            {% set avg_minutes = (avg_seconds % 3600) // 60 %}
+            {% set avg_remaining_seconds = avg_seconds % 60 %}
+
+            {% if closed_tickets > 0 %}
+                <p>
+                    {% if avg_days > 0 %}{{ avg_days }}d {% endif %}
+                    {% if avg_hours > 0 %}{{ avg_hours }}h {% endif %}
+                    {% if avg_minutes > 0 %}{{ avg_minutes }}m {% endif %}
+                    {% if avg_days == 0 and avg_hours == 0 and avg_minutes == 0 %}
+                        {{ avg_remaining_seconds }}s
+                    {% endif %}
+                </p>
+                <small>Average time taken to close tickets</small>
+            {% else %}
+                <p>Not Available</p>
+                <small>No closed tickets recorded yet</small>
+            {% endif %}
+        </div>
+
+    </div>
+
+    <hr>
+
+    <h2>IT Staff Workload Dashboard</h2>
+
+    <p>View the number and status of tickets assigned to each IT staff member.</p>
+
+    <div class="workload-cards">
+
+        {% for staff in staff_workload %}
+        <div class="workload-card">
+            <h3>{{ staff.name }}</h3>
+            <p>{{ staff.total }}</p>
+            <small>Total Assigned Tickets</small>
+        </div>
+        {% endfor %}
+
+        <div class="workload-card" style="border-left-color:#e67e22;">
+            <h3>Unassigned Tickets</h3>
+            <p>{{ unassigned_tickets }}</p>
+            <small>Waiting for Assignment</small>
+        </div>
+
+    </div>
+
+    <h3>Staff Assignment Details</h3>
+
+    <div class="workload-table-container">
+        <table class="workload-table">
+            <tr>
+                <th>IT Staff Member</th>
+                <th>Total Tickets</th>
+                <th>Open</th>
+                <th>In Progress</th>
+                <th>Closed</th>
+            </tr>
+
+            {% for staff in staff_workload %}
+            <tr>
+                <td>{{ staff.name }}</td>
+                <td><strong>{{ staff.total }}</strong></td>
+                <td>{{ staff.open }}</td>
+                <td>{{ staff.in_progress }}</td>
+                <td>{{ staff.closed }}</td>
+            </tr>
+            {% endfor %}
+        </table>
+    </div>
+
+    <h3>Tickets Assigned to Each Staff Member</h3>
+
+    <div class="chart-container">
+        <div class="chart-area">
+            <canvas id="staffWorkloadChart"
+                    data-labels='{{ staff_chart_labels | tojson }}'
+                    data-values='{{ staff_chart_values | tojson }}'>
+            </canvas>
+        </div>
+    </div>
+
+    <hr>
+
+    <h2>IT Staff Performance Dashboard</h2>
+
+    <p>Monitor ticket resolution and pending work for each IT staff member.</p>
+
+    <div class="workload-cards">
+
+        {% for staff in staff_performance %}
+
+        <div class="performance-card {% if staff.pending > 0 %}has-pending{% endif %}">
+
+            <h3>{{ staff.name }}</h3>
+
+            <p>Total Handled: <strong>{{ staff.total }}</strong></p>
+            <p>Closed Tickets: <strong>{{ staff.closed }}</strong></p>
+
+            <p>
+                Pending Tickets:
+                {% if staff.pending > 0 %}
+                    <span class="pending-highlight">{{ staff.pending }}</span>
+                {% else %}
+                    <span class="no-pending">{{ staff.pending }}</span>
+                {% endif %}
+            </p>
+
+            <p class="performance-rate">{{ staff.resolution_rate }}%</p>
+
+            <small>Ticket Resolution Rate</small>
+
+            <div class="performance-progress-container">
+                <div class="performance-progress-bar"
+                     data-rate="{{ staff.resolution_rate }}">
+                </div>
+            </div>
+
+            <div class="performance-progress-label">
+                <span>Resolution Progress</span>
+                <strong>{{ staff.resolution_rate }}%</strong>
+            </div>
+
+            {% if staff.pending > 0 %}
+                <small style="color:#c77700;">
+                    Attention: Pending tickets require action.
+                </small>
+            {% else %}
+                <small style="color:#218838;">
+                    No pending tickets.
+                </small>
+            {% endif %}
+
+        </div>
+
+        {% endfor %}
+
+    </div>
+
+    <h3>Staff Performance Details</h3>
+
+    <div class="workload-table-container">
+        <table class="performance-table">
+
+            <tr>
+                <th>Staff Member</th>
+                <th>Total Handled</th>
+                <th>Closed</th>
+                <th>Pending</th>
+                <th>Resolution Rate</th>
+            </tr>
+
+            {% for staff in staff_performance %}
+            <tr class="{% if staff.pending > 0 %}pending-row{% endif %}">
+                <td>{{ staff.name }}</td>
+                <td>{{ staff.total }}</td>
+                <td>{{ staff.closed }}</td>
+                <td>
+                    {% if staff.pending > 0 %}
+                        <span class="pending-highlight">{{ staff.pending }}</span>
+                    {% else %}
+                        <span class="no-pending">{{ staff.pending }}</span>
+                    {% endif %}
+                </td>
+                <td><strong>{{ staff.resolution_rate }}%</strong></td>
+            </tr>
+            {% endfor %}
+
+        </table>
+    </div>
+
+    <h3>Staff Resolution Performance Comparison</h3>
+
+    <div class="chart-container">
+        <div class="chart-area">
+            <canvas id="staffPerformanceChart"
+                    data-labels='{{ performance_chart_labels | tojson }}'
+                    data-values='{{ performance_chart_values | tojson }}'>
+            </canvas>
+        </div>
+    </div>
+
+    <hr>
+
+    <h2>Ticket Priority Distribution</h2>
+
+    <div class="chart-container">
+        <div class="chart-area">
+            <canvas id="priorityChart"
+                    data-labels='{{ priority_chart_labels | tojson }}'
+                    data-values='{{ priority_chart_values | tojson }}'>
+            </canvas>
+        </div>
+    </div>
+
+    <hr>
+
+    <h2>Ticket Status Distribution</h2>
+
+    <div class="chart-container">
+        <div class="chart-area">
+            <canvas id="statusChart"
+                    data-labels='{{ status_chart_labels | tojson }}'
+                    data-values='{{ status_chart_values | tojson }}'>
+            </canvas>
+        </div>
+    </div>
+
+    <!-- MONTHLY TICKET CREATION TRENDS -->
+
+    <hr>
+
+    <h2>Monthly Ticket Creation Trends</h2>
+
+    <p>Track how many helpdesk tickets were created during the last six months.</p>
+
+    <div class="chart-container">
+        <div class="chart-area">
+            <canvas id="monthlyTicketChart"
+                    data-labels='{{ monthly_chart_labels | tojson }}'
+                    data-values='{{ monthly_chart_values | tojson }}'>
+            </canvas>
+        </div>
+    </div>
+
+    <hr>
+
+    <h3>Search and Filter Tickets</h3>
+
+    <div class="ticket-id-search">
+        <label for="ticketIdSearch">
+            <strong>Search by Ticket ID:</strong>
+        </label>
+        <br><br>
+
+        <input type="number"
+               id="ticketIdSearch"
+               placeholder="Enter Ticket ID"
+               min="1">
+
+        <p class="search-help">
+            Enter a ticket ID to find it in the displayed records.
+        </p>
+    </div>
+
+    <form action="/helpdesk" method="GET" id="helpdeskFilterForm">
+
+        <input type="text"
+               name="search"
+               placeholder="Search user name or problem"
+               value="{{ search_query }}">
+
+        <select name="priority">
+            <option value="All" {% if priority_filter == 'All' %}selected{% endif %}>All Priorities</option>
+            <option value="Low" {% if priority_filter == 'Low' %}selected{% endif %}>Low</option>
+            <option value="Medium" {% if priority_filter == 'Medium' %}selected{% endif %}>Medium</option>
+            <option value="High" {% if priority_filter == 'High' %}selected{% endif %}>High</option>
+        </select>
+
+        <select name="status">
+            <option value="All" {% if status_filter == 'All' %}selected{% endif %}>All Statuses</option>
+            <option value="Open" {% if status_filter == 'Open' %}selected{% endif %}>Open</option>
+            <option value="In Progress" {% if status_filter == 'In Progress' %}selected{% endif %}>In Progress</option>
+            <option value="Closed" {% if status_filter == 'Closed' %}selected{% endif %}>Closed</option>
+        </select>
+
+        <select name="assigned_to">
+            <option value="All" {% if assigned_to_filter == 'All' %}selected{% endif %}>All Staff Members</option>
+            <option value="Unassigned" {% if assigned_to_filter == 'Unassigned' %}selected{% endif %}>Unassigned</option>
+
+            {% for staff in staff_members %}
+            <option value="{{ staff }}" {% if assigned_to_filter == staff %}selected{% endif %}>
+                {{ staff }}
+            </option>
+            {% endfor %}
+        </select>
+
+        <select name="sort" class="sort-select">
+            <option value="newest" {% if sort_order == 'newest' %}selected{% endif %}>Newest First</option>
+            <option value="oldest" {% if sort_order == 'oldest' %}selected{% endif %}>Oldest First</option>
+            <option value="ascending" {% if sort_order == 'ascending' %}selected{% endif %}>Ticket ID - Ascending</option>
+            <option value="descending" {% if sort_order == 'descending' %}selected{% endif %}>Ticket ID - Descending</option>
+        </select>
+
+        <button type="submit">Apply Filters</button>
+        <a href="/helpdesk">Clear Filters</a>
+
+    </form>
+
+    <hr>
+
+    <h3>Ticket Records</h3>
+
+    <p>
+        Showing {{ start_ticket }} - {{ end_ticket }}
+        of {{ total_filtered }} matching tickets.
+    </p>
+
+    <form action="/helpdesk" method="GET">
+
+        <input type="hidden" name="search" value="{{ search_query }}">
+        <input type="hidden" name="priority" value="{{ priority_filter }}">
+        <input type="hidden" name="status" value="{{ status_filter }}">
+        <input type="hidden" name="assigned_to" value="{{ assigned_to_filter }}">
+        <input type="hidden" name="sort" value="{{ sort_order }}">
+
+        <label for="per_page">Tickets per page:</label>
+
+        <select name="per_page" id="per_page" onchange="this.form.submit()">
+            <option value="5" {% if per_page == 5 %}selected{% endif %}>5</option>
+            <option value="10" {% if per_page == 10 %}selected{% endif %}>10</option>
+            <option value="20" {% if per_page == 20 %}selected{% endif %}>20</option>
+        </select>
+
+        <input type="hidden" name="page" value="1">
+
+    </form>
+
+    <br>
+
+    <div class="workload-table-container">
+
+        <table id="ticketTable">
+
+            <tr>
+                <th>Ticket ID</th>
+                <th>User Name</th>
+                <th>Problem</th>
+                <th>Priority</th>
+                <th>Status</th>
+                <th>Assigned To</th>
+                <th>Created Time</th>
+                <th>Closed Time</th>
+                <th>Resolution Time</th>
+                <th>Action</th>
+            </tr>
+
+            {% for ticket in tickets %}
+
+            <tr class="ticket-row">
+
+                <td>{{ ticket[0] }}</td>
+                <td>{{ ticket[1] }}</td>
+                <td>{{ ticket[2] }}</td>
+
+                <td>
+                    {% if ticket[3] == 'Low' %}
+                        <span class="priority-low">Low</span>
+                    {% elif ticket[3] == 'Medium' %}
+                        <span class="priority-medium">Medium</span>
+                    {% elif ticket[3] == 'High' %}
+                        <span class="priority-high">High</span>
+                    {% else %}
+                        {{ ticket[3] }}
+                    {% endif %}
+                </td>
+
+                <td>
+                    {% if ticket[4] == 'Open' %}
+                        <span class="status-open">Open</span>
+                    {% elif ticket[4] == 'In Progress' %}
+                        <span class="status-progress">In Progress</span>
+                    {% elif ticket[4] == 'Closed' %}
+                        <span class="status-closed">Closed</span>
+                    {% else %}
+                        {{ ticket[4] }}
+                    {% endif %}
+
+                    <br><br>
+
+                    <form action="/update_ticket/{{ ticket[0] }}" method="POST">
+
+                        <select name="status">
+                            <option value="Open" {% if ticket[4] == 'Open' %}selected{% endif %}>Open</option>
+                            <option value="In Progress" {% if ticket[4] == 'In Progress' %}selected{% endif %}>In Progress</option>
+                            <option value="Closed" {% if ticket[4] == 'Closed' %}selected{% endif %}>Closed</option>
+                        </select>
+
+                        <button type="submit">Update</button>
+
+                    </form>
+                </td>
+
+                <td>
+                    <form action="/assign_ticket/{{ ticket[0] }}"
+                          method="POST"
+                          class="assignment-form">
+
+                        <select name="assigned_to">
+
+                            <option value="Unassigned"
+                                {% if ticket[6] == 'Unassigned' or not ticket[6] %}selected{% endif %}>
+                                Unassigned
+                            </option>
+
+                            {% for staff in staff_members %}
+                            <option value="{{ staff }}"
+                                {% if ticket[6] == staff %}selected{% endif %}>
+                                {{ staff }}
+                            </option>
+                            {% endfor %}
+
+                        </select>
+
+                        <button type="submit">Assign</button>
+
+                    </form>
+                </td>
+
+                <td>{{ ticket[5] }}</td>
+
+                <td>
+                    {% if ticket[7] %}
+                        {{ ticket[7] }}
+                    {% elif ticket[4] == 'Closed' %}
+                        <span class="not-recorded">Not Recorded</span>
+                    {% else %}
+                        Not Closed
+                    {% endif %}
+                </td>
+
+                <td>
+                    {% if ticket[8] is not none %}
+
+                        {% set seconds = ticket[8] %}
+                        {% set days = seconds // 86400 %}
+                        {% set hours = (seconds % 86400) // 3600 %}
+                        {% set minutes = (seconds % 3600) // 60 %}
+                        {% set remaining_seconds = seconds % 60 %}
+
+                        <span class="resolution-time">
+
+                            {% if days > 0 %}{{ days }} days {% endif %}
+                            {% if hours > 0 %}{{ hours }} hours {% endif %}
+                            {% if minutes > 0 %}{{ minutes }} minutes {% endif %}
+
+                            {% if days == 0 and hours == 0 and minutes == 0 %}
+                                {{ remaining_seconds }} seconds
+                            {% endif %}
+
+                        </span>
+
+                    {% elif ticket[4] == 'Closed' %}
+                        <span class="not-recorded">Not Recorded</span>
+                    {% else %}
+                        Pending
+                    {% endif %}
+                </td>
+
+                <td>
+                    <a href="/ticket/{{ ticket[0] }}" class="view-button">View</a>
+
+                    <form action="/delete_ticket/{{ ticket[0] }}"
+                          method="POST"
+                          onsubmit="return confirm('Are you sure you want to delete this ticket?');">
+
+                        <button type="submit">Delete</button>
+
+                    </form>
+                </td>
+
+            </tr>
+
+            {% else %}
+
+            <tr>
+                <td colspan="10">No matching tickets found.</td>
+            </tr>
+
+            {% endfor %}
+
+        </table>
+
+    </div>
+
+    {% if total_pages > 1 %}
+
+    <div class="pagination-container">
+
+        <div>Page {{ page }} of {{ total_pages }}</div>
+
+        <div class="pagination-buttons">
+
+            {% if page > 1 %}
+
+                <a href="{{ url_for('helpdesk', page=1, per_page=per_page, search=search_query, priority=priority_filter, status=status_filter, assigned_to=assigned_to_filter, sort=sort_order) }}">First</a>
+
+                <a href="{{ url_for('helpdesk', page=page-1, per_page=per_page, search=search_query, priority=priority_filter, status=status_filter, assigned_to=assigned_to_filter, sort=sort_order) }}">Previous</a>
+
+            {% else %}
+
+                <span class="disabled-page">First</span>
+                <span class="disabled-page">Previous</span>
+
+            {% endif %}
+
+            {% for page_number in range(1, total_pages + 1) %}
+
+                {% if page_number == page %}
+                    <span class="active-page">{{ page_number }}</span>
+                {% else %}
+                    <a href="{{ url_for('helpdesk', page=page_number, per_page=per_page, search=search_query, priority=priority_filter, status=status_filter, assigned_to=assigned_to_filter, sort=sort_order) }}">{{ page_number }}</a>
+                {% endif %}
+
+            {% endfor %}
+
+            {% if page < total_pages %}
+
+                <a href="{{ url_for('helpdesk', page=page+1, per_page=per_page, search=search_query, priority=priority_filter, status=status_filter, assigned_to=assigned_to_filter, sort=sort_order) }}">Next</a>
+
+                <a href="{{ url_for('helpdesk', page=total_pages, per_page=per_page, search=search_query, priority=priority_filter, status=status_filter, assigned_to=assigned_to_filter, sort=sort_order) }}">Last</a>
+
+            {% else %}
+
+                <span class="disabled-page">Next</span>
+                <span class="disabled-page">Last</span>
+
+            {% endif %}
+
+        </div>
+    </div>
+
+    {% endif %}
+
+    <p id="noTicketMessage" style="display:none;">
+        No ticket found with this ID.
+    </p>
+
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+
+    // SET PERFORMANCE PROGRESS BAR WIDTHS
+
+    document.querySelectorAll(".performance-progress-bar").forEach(function (bar) {
+        var rate = parseFloat(bar.getAttribute("data-rate"));
+
+        if (isNaN(rate)) {
+            rate = 0;
+        }
+
+        rate = Math.max(0, Math.min(100, rate));
+        bar.style.width = rate + "%";
+    });
+
+
+    // CSV EXPORT LINK
+
+    var exportTicketsLink = document.getElementById("exportTicketsLink");
+    var helpdeskFilterForm = document.getElementById("helpdeskFilterForm");
+    var ticketIdSearch = document.getElementById("ticketIdSearch");
+
+    function updateExportLink() {
+
+        var params = new URLSearchParams();
+
+        var search = helpdeskFilterForm.querySelector('[name="search"]').value.trim();
+        var priority = helpdeskFilterForm.querySelector('[name="priority"]').value;
+        var status = helpdeskFilterForm.querySelector('[name="status"]').value;
+        var assignedTo = helpdeskFilterForm.querySelector('[name="assigned_to"]').value;
+        var sort = helpdeskFilterForm.querySelector('[name="sort"]').value;
+        var ticketId = ticketIdSearch.value.trim();
+
+        if (search) params.set("search", search);
+        if (priority !== "All") params.set("priority", priority);
+        if (status !== "All") params.set("status", status);
+        if (assignedTo !== "All") params.set("assigned_to", assignedTo);
+        if (sort) params.set("sort", sort);
+        if (ticketId) params.set("ticket_id", ticketId);
+
+        exportTicketsLink.href = "/export-tickets-csv?" + params.toString();
+    }
+
+    helpdeskFilterForm.addEventListener("input", updateExportLink);
+    helpdeskFilterForm.addEventListener("change", updateExportLink);
+    ticketIdSearch.addEventListener("input", updateExportLink);
+
+    updateExportLink();
+
+
+    // TICKET ID SEARCH
+
+    var ticketRows = document.querySelectorAll(".ticket-row");
+    var noTicketMessage = document.getElementById("noTicketMessage");
+
+    ticketIdSearch.addEventListener("input", function () {
+
+        var searchId = this.value.trim();
+        var visibleCount = 0;
+
+        ticketRows.forEach(function (row) {
+
+            var rowId = row.cells[0].textContent.trim();
+
+            if (searchId === "" || rowId === searchId) {
+                row.style.display = "";
+                visibleCount++;
+            } else {
+                row.style.display = "none";
+            }
+
+        });
+
+        noTicketMessage.style.display =
+            (searchId !== "" && visibleCount === 0) ? "block" : "none";
+
+    });
+
+
+    // CHART HELPER
+
+    function createChart(elementId, chartType, title, label, colors, maxValue, percentage) {
+
+        var element = document.getElementById(elementId);
+
+        if (!element || typeof Chart === "undefined") {
+            return;
+        }
+
+        try {
+
+            var labels = JSON.parse(element.getAttribute("data-labels") || "[]");
+            var values = JSON.parse(element.getAttribute("data-values") || "[]");
+
+            var isLineChart = chartType === "line";
+
+            new Chart(element, {
+
+                type: chartType,
+
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: label,
+                        data: values,
+                        backgroundColor: isLineChart ? "rgba(52, 152, 219, 0.15)" : colors,
+                        borderColor: isLineChart ? "#3498db" : "#ffffff",
+                        borderWidth: isLineChart ? 3 : 1,
+                        tension: isLineChart ? 0.3 : 0,
+                        fill: isLineChart,
+                        pointBackgroundColor: isLineChart ? "#3498db" : undefined,
+                        pointRadius: isLineChart ? 5 : undefined
+                    }]
+                },
+
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+
+                    scales: (chartType === "bar" || isLineChart) ? {
+                        y: {
+                            beginAtZero: true,
+                            max: maxValue || undefined,
+                            ticks: {
+                                precision: 0,
+                                callback: function (value) {
+                                    return percentage ? value + "%" : value;
+                                }
+                            }
+                        }
+                    } : {},
+
+                    plugins: {
+                        legend: {
+                            display: chartType !== "bar" && !isLineChart,
+                            position: "bottom"
+                        },
+                        title: {
+                            display: true,
+                            text: title
+                        }
+                    }
+                }
+
+            });
+
+        } catch (error) {
+            console.error("Chart error for " + elementId + ":", error);
+        }
+    }
+
+
+    // STAFF WORKLOAD CHART
+
+    createChart(
+        "staffWorkloadChart",
+        "bar",
+        "Assigned Tickets by IT Staff",
+        "Assigned Tickets",
+        ["#3498db", "#2ecc71", "#f1c40f", "#9b59b6"],
+        null,
+        false
+    );
+
+
+    // STAFF PERFORMANCE CHART
+
+    createChart(
+        "staffPerformanceChart",
+        "bar",
+        "IT Staff Ticket Resolution Rate",
+        "Resolution Rate (%)",
+        ["#3498db", "#2ecc71", "#f1c40f", "#9b59b6"],
+        100,
+        true
+    );
+
+
+    // PRIORITY CHART
+
+    createChart(
+        "priorityChart",
+        "doughnut",
+        "Low vs Medium vs High Priority",
+        "Number of Tickets",
+        ["#2ecc71", "#f1c40f", "#e74c3c"],
+        null,
+        false
+    );
+
+
+    // STATUS CHART
+
+    createChart(
+        "statusChart",
+        "doughnut",
+        "Open vs In Progress vs Closed",
+        "Number of Tickets",
+        ["#3498db", "#f1c40f", "#2ecc71"],
+        null,
+        false
+    );
+
+
+    // MONTHLY TICKET CREATION TRENDS CHART
+
+    createChart(
+        "monthlyTicketChart",
+        "line",
+        "Monthly Ticket Creation - Last Six Months",
+        "Tickets Created",
+        ["#3498db"],
+        null,
+        false
+    );
+
+});
+</script>
+
+</body>
+</html>
