@@ -1,3 +1,4 @@
-Flask
-APScheduler
-gunicorn
+Flask>=3.1,<4
+APScheduler>=3.11,<4
+gunicorn>=23,<28
+psycopg2-binary>=2.9,<3
