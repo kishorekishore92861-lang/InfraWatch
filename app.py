@@ -213,6 +213,13 @@ def agent_report():
             conn.rollback()
             return jsonify(error="Enrolled device no longer exists"), 404
 
+        # Record successful agent heartbeat as Online
+        cur.execute("""
+            INSERT INTO monitoring_history
+            (device_name, ip_address, status, check_time, user_id)
+            VALUES (%s, %s, 'Online', CURRENT_TIMESTAMP::text, %s)
+        """, (device[0], device[1], owner_id))
+
         warnings = []
         if cpu >= 90: warnings.append("CPU usage is high")
         if memory >= 90: warnings.append("Memory usage is high")
@@ -983,7 +990,19 @@ def automatic_monitoring(only_user_id=None):
             devices_list = cursor.fetchall()
 
             for device_id, device_name, ip_address in devices_list:
-                status = check_device(ip_address)
+                # Trust a recent authenticated agent heartbeat over ping.
+                cursor.execute("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM device_agents
+                        WHERE device_id = %s
+                          AND user_id = %s
+                          AND revoked_at IS NULL
+                          AND last_seen_at >= CURRENT_TIMESTAMP - INTERVAL '180 seconds'
+                    )
+                """, (device_id, owner_id))
+                agent_is_online = cursor.fetchone()[0]
+
+                status = "Online" if agent_is_online else check_device(ip_address)
                 cursor.execute("""
                     INSERT INTO monitoring_history
                     (device_name, ip_address, status, check_time, user_id)
