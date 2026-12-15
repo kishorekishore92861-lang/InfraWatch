@@ -1250,6 +1250,28 @@ def export_monitoring_csv():
     )
 
 
+# CREATE A TEST ALERT
+@app.route("/create-test-alert", methods=["POST"])
+def create_test_alert():
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        INSERT INTO alerts
+        (device_name, ip_address, message, alert_time, status, user_id)
+        VALUES (%s, %s, %s, CURRENT_TIMESTAMP::text, 'Active', %s)
+    """, (
+        "InfraWatch Test",
+        "127.0.0.1",
+        "Test alert: Active alert demonstration",
+        session["user_id"]
+    ))
+
+    conn.commit()
+    conn.close()
+
+    return redirect("/alerts?status=Active")
+
 # VIEW ALERTS WITH FILTERING
 @app.route("/alerts")
 def alerts():
