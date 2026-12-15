@@ -1261,18 +1261,14 @@ def alerts():
     conn = get_db_connection()
     cursor = conn.cursor()
 
-    if status_filter == "All":
-        cursor.execute("""
-            SELECT device_name, ip_address, message,
-                   alert_time, status, id
-            FROM alerts ORDER BY id DESC
-        """)
-    else:
-        cursor.execute("""
-            SELECT device_name, ip_address, message,
-                   alert_time, status, id
-            FROM alerts WHERE status = %s ORDER BY id DESC
-        """, (status_filter,))
+    cursor.execute("""
+        SELECT device_name, ip_address, message,
+               alert_time, status, id
+        FROM alerts
+        WHERE user_id = %s
+          AND (%s = 'All' OR status = %s)
+        ORDER BY id DESC
+    """, (session["user_id"], status_filter, status_filter))
 
     alert_list = cursor.fetchall()
     conn.close()
@@ -1295,18 +1291,14 @@ def export_alerts_csv():
     conn = get_db_connection()
     cursor = conn.cursor()
 
-    query = """
+    cursor.execute("""
         SELECT device_name, ip_address, message, alert_time, status
-        FROM alerts WHERE 1 = 1
-    """
-    parameters = []
+        FROM alerts
+        WHERE user_id = %s
+          AND (%s = 'All' OR status = %s)
+        ORDER BY id DESC
+    """, (session["user_id"], status_filter, status_filter))
 
-    if status_filter != "All":
-        query += " AND status = %s"
-        parameters.append(status_filter)
-
-    query += " ORDER BY id DESC"
-    cursor.execute(query, parameters)
     records = cursor.fetchall()
     conn.close()
 
@@ -1338,14 +1330,17 @@ def resolve_alert(alert_id):
     cursor = conn.cursor()
 
     cursor.execute("""
-        UPDATE alerts SET status = 'Resolved'
-        WHERE id = %s AND status = 'Active'
-    """, (alert_id,))
+        UPDATE alerts
+        SET status = 'Resolved'
+        WHERE id = %s
+          AND user_id = %s
+          AND status = 'Active'
+    """, (alert_id, session["user_id"]))
 
     conn.commit()
     conn.close()
-    return redirect("/alerts")
 
+    return redirect("/alerts")
 
 # HELPDESK WITH STAFF WORKLOAD, PERFORMANCE,
 # RESOLUTION TIME AND MONTHLY TICKET TRENDS

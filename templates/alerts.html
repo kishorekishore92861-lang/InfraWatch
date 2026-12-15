@@ -1,1 +1,55 @@
-{% extends 'base.html' %}{% block content %}<h1>Alerts</h1><table><tr><th>Device</th><th>IP</th><th>Message</th><th>Time</th><th>Status</th><th>Action</th></tr>{% for a in alerts %}<tr><td>{{a[0]}}</td><td>{{a[1]}}</td><td>{{a[2]}}</td><td>{{a[3]}}</td><td>{{a[4]}}</td><td>{% if a[4]=='Active' %}<form method="post" action="/resolve-alert/{{a[5]}}"><button>Resolve</button></form>{% endif %}</td></tr>{% else %}<tr><td colspan="6">No alerts.</td></tr>{% endfor %}</table>{% endblock %}
+
+{% extends 'base.html' %}
+{% block content %}
+
+<h1>System Alerts</h1>
+
+<p>Monitor and review infrastructure alerts.</p>
+
+<p>
+    <a href="/alerts?status=All">All Alerts</a> |
+    <a href="/alerts?status=Active">Active Alerts</a> |
+    <a href="/alerts?status=Resolved">Resolved Alerts</a>
+</p>
+
+<p>
+    <strong>Showing: {{ status_filter }}</strong>
+    |
+    <a href="/export-alerts-csv?status={{ status_filter }}">Export CSV</a>
+</p>
+
+<table>
+    <tr>
+        <th>Device</th>
+        <th>IP Address</th>
+        <th>Message</th>
+        <th>Time</th>
+        <th>Status</th>
+        <th>Action</th>
+    </tr>
+
+    {% for a in alerts %}
+    <tr>
+        <td>{{ a[0] }}</td>
+        <td>{{ a[1] }}</td>
+        <td>{{ a[2] }}</td>
+        <td>{{ a[3] }}</td>
+        <td>{{ a[4] }}</td>
+        <td>
+            {% if a[4] == 'Active' %}
+            <form method="post" action="/resolve-alert/{{ a[5] }}">
+                <button type="submit">Resolve</button>
+            </form>
+            {% else %}
+            Resolved
+            {% endif %}
+        </td>
+    </tr>
+    {% else %}
+    <tr>
+        <td colspan="6">No alerts found for this filter.</td>
+    </tr>
+    {% endfor %}
+</table>
+
+{% endblock %}
