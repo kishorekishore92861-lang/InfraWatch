@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Windows / Linux Agent Setup</h1>
+<p>Select a registered device to generate or revoke its monitoring agent tokens.</p>
+
+{% if devices %}
+<label for="device">Device</label>
+<select id="device">
+{% for d in devices %}<option value="{{ d[0] }}">{{ d[1] }} ({{ d[2] }})</option>{% endfor %}
+</select>
+
+<p>
+<button id="enroll" type="button">Generate agent token</button>
+<button id="revoke" type="button">Revoke agent tokens</button>
+</p>
+<pre id="result" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+
+<script>
+const out = document.getElementById('result');
+const device = document.getElementById('device');
+
+document.getElementById('enroll').addEventListener('click', async () => {
+  out.textContent = 'Generating token...';
+  try {
+    const response = await fetch('/api/agent/enroll', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({device_id: Number(device.value)})
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Enrollment failed');
+    out.textContent = 'TOKEN (copy it now; it cannot be shown again):\n' + data.token +
+      '\n\nPowerShell commands (replace YOUR_SITE with your Render URL):\n' +
+      '$env:INFRAWATCH_URL="https://YOUR_SITE"\n' +
+      '$env:INFRAWATCH_TOKEN="' + data.token + '"\n' +
+      'py -m pip install psutil\npy monitor_agent.py';
+  } catch (e) { out.textContent = e.message; }
+});
+
+document.getElementById('revoke').addEventListener('click', async () => {
+  if (!confirm('Revoke all active agent tokens for this device? Existing agents will stop reporting.')) return;
+  out.textContent = 'Revoking tokens...';
+  try {
+    const response = await fetch('/api/agent/revoke', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({device_id: Number(device.value)})
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Revocation failed');
+    out.textContent = data.message + '. Tokens revoked: ' + data.revoked;
+  } catch (e) { out.textContent = e.message; }
+});
+</script>
+{% else %}
+<p>Add a device first, then return here to enroll its monitoring agent.</p>
+{% endif %}
+{% endblock %}

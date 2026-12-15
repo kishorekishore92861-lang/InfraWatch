@@ -1,7 +1,16 @@
 
 from datetime import datetime
-from flask import Flask, render_template, request, redirect, Response
-import sqlite3
+import os
+import secrets
+import hashlib
+import math
+import tempfile
+from flask import Flask, render_template, request, redirect, Response, session, url_for, has_request_context, jsonify
+from functools import wraps
+from authlib.integrations.flask_client import OAuth
+import sqlite3  # Used only by the one-time SQLite import route
+import psycopg2
+from psycopg2.extras import execute_values
 import csv
 import io
 import ipaddress
@@ -10,6 +19,225 @@ import platform
 from apscheduler.schedulers.background import BackgroundScheduler
 
 app = Flask(__name__)
+app.secret_key = os.environ.get("FLASK_SECRET_KEY")
+app.config.update(
+    MAX_CONTENT_LENGTH=50 * 1024 * 1024,
+    SESSION_COOKIE_SECURE=bool(os.environ.get("RENDER")),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+)
+
+oauth = OAuth(app)
+oauth.register(
+    name="google",
+    client_id=os.environ.get("GOOGLE_CLIENT_ID"),
+    client_secret=os.environ.get("GOOGLE_CLIENT_SECRET"),
+    server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
+    client_kwargs={"scope": "openid email profile"},
+)
+
+@app.before_request
+def require_google_login():
+    allowed_endpoints = {"login", "auth_callback", "static", "agent_report"}
+    if request.endpoint in allowed_endpoints or request.endpoint is None:
+        return None
+    if not session.get("user_id"):
+        return redirect(url_for("login", next=request.url))
+    return None
+
+@app.route("/login")
+def login():
+    if not app.secret_key:
+        return "Server configuration error: FLASK_SECRET_KEY is missing.", 500
+    if not os.environ.get("GOOGLE_CLIENT_ID") or not os.environ.get("GOOGLE_CLIENT_SECRET"):
+        return "Server configuration error: Google OAuth credentials are missing.", 500
+    redirect_uri = os.environ.get("GOOGLE_REDIRECT_URI") or url_for("auth_callback", _external=True)
+    return oauth.google.authorize_redirect(redirect_uri)
+
+@app.route("/auth/callback")
+def auth_callback():
+    try:
+        token = oauth.google.authorize_access_token()
+        userinfo = token.get("userinfo")
+        if not userinfo:
+            userinfo = oauth.google.userinfo()
+        google_sub = userinfo.get("sub")
+        email = userinfo.get("email")
+        if not google_sub or not email or not userinfo.get("email_verified", False):
+            return "Google account information could not be verified.", 401
+
+        conn = get_db_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute("""
+                INSERT INTO users (google_sub, email, name, picture)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (google_sub) DO UPDATE SET
+                    email = EXCLUDED.email,
+                    name = EXCLUDED.name,
+                    picture = EXCLUDED.picture
+                RETURNING id, email, name, picture
+            """, (google_sub, email, userinfo.get("name", ""),
+                  userinfo.get("picture", "")))
+            user = cursor.fetchone()
+            conn.commit()
+        finally:
+            conn.close()
+
+        session.clear()
+        session["user_id"] = user[0]
+        session["user_email"] = user[1]
+        session["user_name"] = user[2]
+        session["user_picture"] = user[3]
+        return redirect(url_for("home"))
+    except Exception:
+        app.logger.exception("Google sign-in failed")
+        return "Google sign-in failed. Please try again.", 400
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+def _sha256_token(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+@app.route("/agent-setup")
+def agent_setup():
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT id, name, ip_address FROM devices ORDER BY name")
+        devices = cur.fetchall()
+    finally:
+        conn.close()
+    return render_template("agent_setup.html", devices=devices)
+
+
+@app.route("/api/agent/enroll", methods=["POST"])
+def agent_enroll():
+    """Create a one-time agent token for a device owned by the signed-in user."""
+    payload = request.get_json(silent=True) or {}
+    device_id = payload.get("device_id")
+    if not isinstance(device_id, int) or device_id < 1:
+        return jsonify(error="device_id must be a positive integer"), 400
+    token = secrets.token_urlsafe(32)
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT id FROM devices WHERE id = %s AND user_id = %s",
+                    (device_id, session["user_id"]))
+        if not cur.fetchone():
+            return jsonify(error="Device not found"), 404
+        cur.execute("""INSERT INTO device_agents (device_id, user_id, token_hash)
+                       VALUES (%s, %s, %s)""",
+                    (device_id, session["user_id"], _sha256_token(token)))
+        conn.commit()
+        return jsonify(message="Agent enrolled. Copy this token now; it is shown only once.",
+                       token=token, device_id=device_id), 201
+    except Exception:
+        conn.rollback()
+        app.logger.exception("Agent enrollment failed")
+        return jsonify(error="Agent enrollment failed"), 500
+    finally:
+        conn.close()
+
+
+@app.route("/api/agent/revoke", methods=["POST"])
+def agent_revoke():
+    payload = request.get_json(silent=True) or {}
+    device_id = payload.get("device_id")
+    if not isinstance(device_id, int) or device_id < 1:
+        return jsonify(error="Invalid device_id"), 400
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            UPDATE device_agents
+            SET revoked_at = CURRENT_TIMESTAMP
+            WHERE device_id = %s AND user_id = %s AND revoked_at IS NULL
+        """, (device_id, session["user_id"]))
+        count = cur.rowcount
+        conn.commit()
+        return jsonify(message="Agent tokens revoked", revoked=count), 200
+    except Exception:
+        conn.rollback()
+        app.logger.exception("Agent revocation failed")
+        return jsonify(error="Revocation failed"), 500
+    finally:
+        conn.close()
+
+
+@app.route("/api/agent/report", methods=["POST"])
+def agent_report():
+    """Accept signed-in-device metrics using a high-entropy bearer token."""
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer "):
+        return jsonify(error="Missing bearer token"), 401
+    token = auth[7:].strip()
+    if len(token) < 32:
+        return jsonify(error="Invalid token"), 401
+    payload = request.get_json(silent=True) or {}
+    try:
+        cpu = float(payload["cpu_percent"])
+        memory = float(payload["memory_percent"])
+        disk = float(payload["disk_percent"])
+        uptime = int(payload["uptime_seconds"])
+        if (not all(math.isfinite(v) and 0 <= v <= 100 for v in (cpu, memory, disk)) or uptime < 0):
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        return jsonify(error="Invalid metrics payload"), 400
+
+    conn = get_admin_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""SELECT id, device_id, user_id FROM device_agents
+                       WHERE token_hash = %s AND revoked_at IS NULL""", (_sha256_token(token),))
+        agent = cur.fetchone()
+        if not agent:
+            return jsonify(error="Invalid agent token"), 401
+        agent_id, device_id, owner_id = agent
+        cur.execute("SELECT set_config('app.current_user_id', %s, false)", (str(owner_id),))
+        cur.execute("""INSERT INTO device_metrics
+            (device_id, user_id, cpu_percent, memory_percent, disk_percent, uptime_seconds)
+            VALUES (%s, %s, %s, %s, %s, %s)""",
+            (device_id, owner_id, cpu, memory, disk, uptime))
+        cur.execute("UPDATE device_agents SET last_seen_at = CURRENT_TIMESTAMP WHERE id = %s",
+                    (agent_id,))
+        cur.execute("SELECT name, ip_address FROM devices WHERE id = %s AND user_id = %s",
+                    (device_id, owner_id))
+        device = cur.fetchone()
+        if not device:
+            conn.rollback()
+            return jsonify(error="Enrolled device no longer exists"), 404
+
+        warnings = []
+        if cpu >= 90: warnings.append("CPU usage is high")
+        if memory >= 90: warnings.append("Memory usage is high")
+        if disk >= 90: warnings.append("Disk usage is high")
+        for warning in warnings:
+            cur.execute("""SELECT id FROM alerts WHERE user_id = %s AND device_name = %s
+                           AND status = 'Active' AND message = %s LIMIT 1""",
+                        (owner_id, device[0], warning))
+            if not cur.fetchone():
+                cur.execute("""INSERT INTO alerts
+                    (device_name, ip_address, message, alert_time, status, user_id)
+                    VALUES (%s, %s, %s, CURRENT_TIMESTAMP::text, 'Active', %s)""",
+                    (device[0], device[1], warning, owner_id))
+                cur.execute("""INSERT INTO tickets
+                    (user_name, problem, priority, status, created_time, assigned_to, user_id)
+                    VALUES (%s, %s, 'High', 'Open', CURRENT_TIMESTAMP::text, 'Unassigned', %s)""",
+                    ("InfraWatch Agent", f"{device[0]}: {warning} (CPU {cpu:.1f}%, RAM {memory:.1f}%, Disk {disk:.1f}%).", owner_id))
+        conn.commit()
+        return jsonify(status="accepted", device_id=device_id, alerts_created=len(warnings)), 200
+    except Exception:
+        conn.rollback()
+        app.logger.exception("Agent report failed")
+        return jsonify(error="Agent report failed"), 500
+    finally:
+        conn.close()
 
 STAFF_MEMBERS = [
     "Admin",
@@ -19,30 +247,255 @@ STAFF_MEMBERS = [
 ]
 
 
-# DATABASE CONNECTION
+# DATABASE CONNECTION (NEON POSTGRESQL)
+def get_admin_db_connection():
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        raise RuntimeError("DATABASE_URL is missing.")
+    return psycopg2.connect(database_url, sslmode="require")
+
+
 def get_db_connection():
-    return sqlite3.connect("infrawatch.db")
+    database_url = os.environ.get("APP_DATABASE_URL")
+    if not database_url:
+        raise RuntimeError("APP_DATABASE_URL is missing.")
+    conn = psycopg2.connect(database_url, sslmode="require")
+    if has_request_context() and session.get("user_id"):
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT set_config('app.current_user_id', %s, false)",
+                (str(session["user_id"]),)
+            )
+    return conn
 
 
-# ADD TICKET RESOLUTION COLUMN SAFELY
-def add_ticket_resolution_column():
-    conn = get_db_connection()
-    cursor = conn.cursor()
-
-    cursor.execute("PRAGMA table_info(tickets)")
-    columns = [column[1] for column in cursor.fetchall()]
-
-    if "closed_time" not in columns:
+# CREATE TABLES SAFELY ON FIRST START
+def initialize_database():
+    conn = get_admin_db_connection()
+    try:
+        cursor = conn.cursor()
         cursor.execute("""
-            ALTER TABLE tickets
-            ADD COLUMN closed_time TEXT
+            CREATE TABLE IF NOT EXISTS devices (
+                id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                name TEXT,
+                ip_address TEXT
+            )
         """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS monitoring_history (
+                id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                device_name TEXT,
+                ip_address TEXT,
+                status TEXT,
+                check_time TEXT
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS alerts (
+                id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                device_name TEXT,
+                ip_address TEXT,
+                message TEXT,
+                alert_time TEXT,
+                status TEXT NOT NULL DEFAULT 'Active'
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS tickets (
+                id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                user_name TEXT,
+                problem TEXT,
+                priority TEXT,
+                status TEXT,
+                created_time TEXT,
+                assigned_to TEXT NOT NULL DEFAULT 'Unassigned',
+                closed_time TEXT
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                google_sub TEXT NOT NULL UNIQUE,
+                email TEXT NOT NULL,
+                name TEXT,
+                picture TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS device_agents (
+                id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                device_id BIGINT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+                user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                token_hash TEXT NOT NULL UNIQUE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                last_seen_at TIMESTAMPTZ
+            )
+        """)
+        cursor.execute("ALTER TABLE device_agents ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ")
+        cursor.execute("ALTER TABLE device_agents ENABLE ROW LEVEL SECURITY")
+        cursor.execute("ALTER TABLE device_agents FORCE ROW LEVEL SECURITY")
+        cursor.execute("DROP POLICY IF EXISTS device_agents_user_isolation ON device_agents")
+        cursor.execute("""
+            CREATE POLICY device_agents_user_isolation ON device_agents
+            USING (user_id = NULLIF(current_setting('app.current_user_id', true), '')::bigint)
+            WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id', true), '')::bigint)
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS device_metrics (
+                id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                device_id BIGINT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+                user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                cpu_percent DOUBLE PRECISION NOT NULL,
+                memory_percent DOUBLE PRECISION NOT NULL,
+                disk_percent DOUBLE PRECISION NOT NULL,
+                uptime_seconds BIGINT NOT NULL,
+                reported_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        cursor.execute("ALTER TABLE device_metrics ENABLE ROW LEVEL SECURITY")
+        cursor.execute("ALTER TABLE device_metrics FORCE ROW LEVEL SECURITY")
+        cursor.execute("DROP POLICY IF EXISTS device_metrics_user_isolation ON device_metrics")
+        cursor.execute("""
+            CREATE POLICY device_metrics_user_isolation ON device_metrics
+            USING (user_id = NULLIF(current_setting('app.current_user_id', true), '')::bigint)
+            WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id', true), '')::bigint)
+        """)
+        # Nullable ownership preserves all pre-existing rows without assigning them
+        # to any Google account. New application records always include user_id.
+        for table in ("devices", "monitoring_history", "alerts", "tickets"):
+            cursor.execute(
+                f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS "
+                "user_id BIGINT REFERENCES users(id)"
+            )
+            # Policies are deliberately permissive for NULL only on INSERT so
+            # the one-time legacy importer can preserve old rows as unowned.
+            cursor.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
+            cursor.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
+            cursor.execute(f"DROP POLICY IF EXISTS {table}_user_isolation ON {table}")
+            cursor.execute(f"""
+                CREATE POLICY {table}_user_isolation ON {table}
+                USING (
+                    user_id = NULLIF(current_setting('app.current_user_id', true), '')::bigint
+                )
+                WITH CHECK (
+                    user_id IS NULL OR
+                    user_id = NULLIF(current_setting('app.current_user_id', true), '')::bigint
+                )
+            """)
+        conn.commit()
+    finally:
+        conn.close()
 
-    conn.commit()
-    conn.close()
+
+# Initialize only when Render's DATABASE_URL is configured.
+if os.environ.get("DATABASE_URL"):
+    initialize_database()
 
 
-add_ticket_resolution_column()
+# ONE-TIME, TOKEN-PROTECTED SQLITE DATA IMPORT
+@app.route("/admin/import-sqlite", methods=["POST"])
+def import_sqlite_database():
+    expected_token = os.environ.get("MIGRATION_TOKEN", "")
+    supplied_token = request.headers.get("X-Migration-Token", "")
+    if not expected_token or not secrets.compare_digest(
+        supplied_token, expected_token
+    ):
+        return "Not authorized", 401
+
+    uploaded_file = request.files.get("database")
+    if uploaded_file is None or not uploaded_file.filename:
+        return "Upload the SQLite file using the form field named 'database'.", 400
+
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as temp_file:
+            temp_path = temp_file.name
+            uploaded_file.save(temp_path)
+
+        source = sqlite3.connect(temp_path)
+        source.row_factory = sqlite3.Row
+        target = get_admin_db_connection()
+        try:
+            src = source.cursor()
+            dst = target.cursor()
+
+            # Import in parent-to-child order. Existing IDs are not overwritten;
+            # retries are safe because duplicate IDs are skipped.
+            tables = [
+                ("devices", ["id", "name", "ip_address"]),
+                ("monitoring_history", [
+                    "id", "device_name", "ip_address", "status", "check_time"
+                ]),
+                ("alerts", [
+                    "id", "device_name", "ip_address", "message", "alert_time", "status"
+                ]),
+                ("tickets", [
+                    "id", "user_name", "problem", "priority", "status",
+                    "created_time", "assigned_to", "closed_time"
+                ]),
+            ]
+            imported = {}
+            for table, columns in tables:
+                src.execute(f"SELECT * FROM {table}")
+                source_columns = set(src.description[i][0] for i in range(len(src.description)))
+                rows = src.fetchall()
+                imported[table] = 0
+
+                # Prepare rows locally, then send them in batches to Neon.
+                # One network round-trip per row can exceed Render's request timeout.
+                batch_values = []
+                for row in rows:
+                    values = []
+                    for column in columns:
+                        if column in source_columns:
+                            value = row[column]
+                        elif column == "status" and table == "alerts":
+                            value = "Active"
+                        elif column == "assigned_to":
+                            value = "Unassigned"
+                        else:
+                            value = None
+                        values.append(value)
+                    batch_values.append(tuple(values))
+
+                if batch_values:
+                    column_sql = ", ".join(columns)
+                    template = "(" + ", ".join(["%s"] * len(columns)) + ")"
+                    insert_sql = (
+                        f"INSERT INTO {table} ({column_sql}) VALUES %s "
+                        "ON CONFLICT (id) DO NOTHING"
+                    )
+                    execute_values(dst, insert_sql, batch_values,
+                                   template=template, page_size=500)
+                    imported[table] = dst.rowcount
+
+                # Keep generated IDs above the imported maximum.
+                dst.execute(
+                    "SELECT setval(pg_get_serial_sequence(%s, 'id'), "
+                    "GREATEST(COALESCE((SELECT MAX(id) FROM " + table + "), 1), 1), "
+                    "(SELECT MAX(id) FROM " + table + ") IS NOT NULL)",
+                    (table,)
+                )
+
+            target.commit()
+            return {
+                "message": "SQLite import completed. Existing PostgreSQL rows were preserved.",
+                "imported_rows": imported
+            }, 200
+        except Exception:
+            target.rollback()
+            raise
+        finally:
+            source.close()
+            target.close()
+    except Exception as exc:
+        app.logger.exception("SQLite import failed")
+        return f"Import failed: {type(exc).__name__}. Check Render logs.", 500
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            os.remove(temp_path)
 
 
 # CHECK DEVICE CONNECTION
@@ -159,8 +612,7 @@ def get_ticket_activity_data():
         SELECT COUNT(*)
         FROM tickets
         WHERE created_time IS NOT NULL
-          AND date(created_time, 'localtime') =
-              date('now', 'localtime')
+          AND created_time::timestamp::date = CURRENT_DATE
     """)
     tickets_created_today = cursor.fetchone()[0]
 
@@ -169,8 +621,8 @@ def get_ticket_activity_data():
         SELECT COUNT(*)
         FROM tickets
         WHERE created_time IS NOT NULL
-          AND strftime('%Y-%m', created_time, 'localtime')
-              = strftime('%Y-%m', 'now', 'localtime')
+          AND TO_CHAR(created_time::timestamp, 'YYYY-MM') =
+              TO_CHAR(CURRENT_TIMESTAMP, 'YYYY-MM')
     """)
     tickets_created_month = cursor.fetchone()[0]
 
@@ -180,8 +632,7 @@ def get_ticket_activity_data():
         FROM tickets
         WHERE LOWER(status) = 'closed'
           AND closed_time IS NOT NULL
-          AND date(closed_time, 'localtime') =
-              date('now', 'localtime')
+          AND closed_time::timestamp::date = CURRENT_DATE
     """)
     tickets_closed_today = cursor.fetchone()[0]
 
@@ -328,7 +779,7 @@ def device_details(device_id):
 
     cursor.execute("""
         SELECT id, name, ip_address
-        FROM devices WHERE id = ?
+        FROM devices WHERE id = %s
     """, (device_id,))
 
     device = cursor.fetchone()
@@ -343,7 +794,7 @@ def device_details(device_id):
             SUM(CASE WHEN status = 'Online' THEN 1 ELSE 0 END),
             SUM(CASE WHEN status = 'Offline' THEN 1 ELSE 0 END)
         FROM monitoring_history
-        WHERE device_name = ?
+        WHERE device_name = %s
     """, (device[1],))
 
     statistics = cursor.fetchone()
@@ -354,7 +805,7 @@ def device_details(device_id):
     cursor.execute("""
         SELECT status, check_time
         FROM monitoring_history
-        WHERE device_name = ?
+        WHERE device_name = %s
         ORDER BY check_time DESC, id DESC
         LIMIT 10
     """, (device[1],))
@@ -363,7 +814,7 @@ def device_details(device_id):
     cursor.execute("""
         SELECT status
         FROM monitoring_history
-        WHERE device_name = ?
+        WHERE device_name = %s
         ORDER BY check_time DESC, id DESC
         LIMIT 1
     """, (device[1],))
@@ -392,7 +843,7 @@ def edit_device(device_id):
 
     cursor.execute("""
         SELECT id, name, ip_address
-        FROM devices WHERE id = ?
+        FROM devices WHERE id = %s
     """, (device_id,))
 
     device = cursor.fetchone()
@@ -417,7 +868,7 @@ def edit_device(device_id):
 
         cursor.execute("""
             SELECT id FROM devices
-            WHERE (name = ? OR ip_address = ?) AND id != ?
+            WHERE (name = %s OR ip_address = %s) AND id != %s
         """, (device_name, ip_address, device_id))
 
         if cursor.fetchone():
@@ -426,8 +877,8 @@ def edit_device(device_id):
 
         cursor.execute("""
             UPDATE devices
-            SET name = ?, ip_address = ?
-            WHERE id = ?
+            SET name = %s, ip_address = %s
+            WHERE id = %s
         """, (device_name, ip_address, device_id))
 
         conn.commit()
@@ -446,7 +897,7 @@ def delete_device(device_id):
 
     cursor.execute("""
         SELECT id, name, ip_address
-        FROM devices WHERE id = ?
+        FROM devices WHERE id = %s
     """, (device_id,))
 
     device = cursor.fetchone()
@@ -456,7 +907,7 @@ def delete_device(device_id):
         return "Device not found", 404
 
     if request.method == "POST":
-        cursor.execute("DELETE FROM devices WHERE id = ?", (device_id,))
+        cursor.execute("DELETE FROM devices WHERE id = %s", (device_id,))
         conn.commit()
         conn.close()
         return redirect("/devices")
@@ -485,7 +936,7 @@ def add_device():
 
         cursor.execute("""
             SELECT id FROM devices
-            WHERE name = ? OR ip_address = ?
+            WHERE name = %s OR ip_address = %s
         """, (device_name, ip_address))
 
         if cursor.fetchone():
@@ -493,9 +944,9 @@ def add_device():
             return "Error: Device name or IP address already exists."
 
         cursor.execute("""
-            INSERT INTO devices (name, ip_address)
-            VALUES (?, ?)
-        """, (device_name, ip_address))
+            INSERT INTO devices (name, ip_address, user_id)
+            VALUES (%s, %s, %s)
+        """, (device_name, ip_address, session["user_id"]))
 
         conn.commit()
         conn.close()
@@ -505,50 +956,77 @@ def add_device():
 
 
 # AUTOMATIC MONITORING TASK
-def automatic_monitoring():
-    conn = get_db_connection()
-    cursor = conn.cursor()
+def automatic_monitoring(only_user_id=None):
+    """
+    Scheduled runs process each account separately. Manual runs pass the
+    currently authenticated user ID. Every generated history/alert row keeps
+    the same owner as its device.
+    """
+    conn = get_admin_db_connection()
+    try:
+        cursor = conn.cursor()
+        if only_user_id is None:
+            cursor.execute("SELECT id FROM users ORDER BY id")
+            owner_ids = [row[0] for row in cursor.fetchall()]
+        else:
+            owner_ids = [only_user_id]
 
-    cursor.execute("SELECT name, ip_address FROM devices")
-    devices_list = cursor.fetchall()
+        for owner_id in owner_ids:
+            cursor.execute(
+                "SELECT set_config('app.current_user_id', %s, false)",
+                (str(owner_id),)
+            )
+            cursor.execute(
+                "SELECT id, name, ip_address FROM devices WHERE user_id = %s",
+                (owner_id,)
+            )
+            devices_list = cursor.fetchall()
 
-    for device_name, ip_address in devices_list:
-        status = check_device(ip_address)
+            for device_id, device_name, ip_address in devices_list:
+                status = check_device(ip_address)
+                cursor.execute("""
+                    INSERT INTO monitoring_history
+                    (device_name, ip_address, status, check_time, user_id)
+                    VALUES (%s, %s, %s, CURRENT_TIMESTAMP::text, %s)
+                """, (device_name, ip_address, status, owner_id))
 
-        cursor.execute("""
-            INSERT INTO monitoring_history
-            (device_name, ip_address, status, check_time)
-            VALUES (?, ?, ?, datetime('now'))
-        """, (device_name, ip_address, status))
+                cursor.execute("""
+                    SELECT id FROM alerts
+                    WHERE device_name = %s AND status = 'Active'
+                      AND user_id = %s
+                    LIMIT 1
+                """, (device_name, owner_id))
+                existing_alert = cursor.fetchone()
 
-        cursor.execute("""
-            SELECT id FROM alerts
-            WHERE device_name = ? AND status = 'Active'
-        """, (device_name,))
-
-        existing_alert = cursor.fetchone()
-
-        if status == "Offline" and existing_alert is None:
-            cursor.execute("""
-                INSERT INTO alerts
-                (device_name, ip_address, message, alert_time, status)
-                VALUES (?, ?, ?, datetime('now'), 'Active')
-            """, (device_name, ip_address, "Device is offline"))
-
-        elif status == "Online":
-            cursor.execute("""
-                UPDATE alerts SET status = 'Resolved'
-                WHERE device_name = ? AND status = 'Active'
-            """, (device_name,))
-
-    conn.commit()
-    conn.close()
+                if status == "Offline" and existing_alert is None:
+                    cursor.execute("""
+                        INSERT INTO alerts
+                        (device_name, ip_address, message, alert_time, status, user_id)
+                        VALUES (%s, %s, %s, CURRENT_TIMESTAMP::text, 'Active', %s)
+                    """, (device_name, ip_address, "Device is offline", owner_id))
+                    cursor.execute("""
+                        INSERT INTO tickets
+                        (user_name, problem, priority, status, created_time, assigned_to, user_id)
+                        VALUES (%s, %s, 'High', 'Open', CURRENT_TIMESTAMP::text, 'Unassigned', %s)
+                    """, ("InfraWatch Monitoring", f"{device_name} ({ip_address}) is offline.", owner_id))
+                elif status == "Online":
+                    cursor.execute("""
+                        UPDATE alerts SET status = 'Resolved'
+                        WHERE device_name = %s AND status = 'Active'
+                          AND user_id = %s
+                    """, (device_name, owner_id))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 # RUN MANUAL MONITORING CHECK
 @app.route("/run-monitoring", methods=["POST"])
 def run_monitoring():
-    automatic_monitoring()
+    automatic_monitoring(session["user_id"])
     return redirect("/monitoring")
 
 
@@ -623,7 +1101,7 @@ def monitoring():
 
     if search_query:
         history_query += """
-            AND (device_name LIKE ? OR ip_address LIKE ?)
+            AND (device_name ILIKE %s OR ip_address ILIKE %s)
         """
         parameters.extend([
             "%" + search_query + "%",
@@ -631,7 +1109,7 @@ def monitoring():
         ])
 
     if status_filter != "All":
-        history_query += " AND status = ?"
+        history_query += " AND status = %s"
         parameters.append(status_filter)
 
     cursor.execute(history_query, parameters)
@@ -660,10 +1138,26 @@ def monitoring():
         1 if r[0] == "Online" else 0 for r in recent_performance
     ]
 
+    cursor.execute("""
+        SELECT DISTINCT ON (d.id)
+            d.name,
+            d.ip_address,
+            m.cpu_percent,
+            m.memory_percent,
+            m.disk_percent,
+            m.uptime_seconds,
+            m.reported_at
+        FROM devices d
+        JOIN device_metrics m ON m.device_id = d.id
+        ORDER BY d.id, m.reported_at DESC
+    """)
+    agent_metrics = cursor.fetchall()
+
     conn.close()
 
     return render_template(
         "monitoring.html",
+        agent_metrics=agent_metrics,
         history=history,
         total_checks=total_checks,
         online_checks=online_checks,
@@ -703,7 +1197,7 @@ def export_monitoring_csv():
 
     if search_query:
         query += """
-            AND (device_name LIKE ? OR ip_address LIKE ?)
+            AND (device_name ILIKE %s OR ip_address ILIKE %s)
         """
         parameters.extend([
             "%" + search_query + "%",
@@ -711,7 +1205,7 @@ def export_monitoring_csv():
         ])
 
     if status_filter != "All":
-        query += " AND status = ?"
+        query += " AND status = %s"
         parameters.append(status_filter)
 
     query += " ORDER BY id DESC"
@@ -758,7 +1252,7 @@ def alerts():
         cursor.execute("""
             SELECT device_name, ip_address, message,
                    alert_time, status, id
-            FROM alerts WHERE status = ? ORDER BY id DESC
+            FROM alerts WHERE status = %s ORDER BY id DESC
         """, (status_filter,))
 
     alert_list = cursor.fetchall()
@@ -789,7 +1283,7 @@ def export_alerts_csv():
     parameters = []
 
     if status_filter != "All":
-        query += " AND status = ?"
+        query += " AND status = %s"
         parameters.append(status_filter)
 
     query += " ORDER BY id DESC"
@@ -826,7 +1320,7 @@ def resolve_alert(alert_id):
 
     cursor.execute("""
         UPDATE alerts SET status = 'Resolved'
-        WHERE id = ? AND status = 'Active'
+        WHERE id = %s AND status = 'Active'
     """, (alert_id,))
 
     conn.commit()
@@ -920,7 +1414,7 @@ def helpdesk():
     # AVERAGE TICKET RESOLUTION TIME
     cursor.execute("""
         SELECT AVG(
-            (julianday(closed_time) - julianday(created_time)) * 86400
+            EXTRACT(EPOCH FROM (closed_time::timestamp - created_time::timestamp))
         )
         FROM tickets
         WHERE closed_time IS NOT NULL
@@ -956,12 +1450,12 @@ def helpdesk():
 
     cursor.execute("""
         SELECT
-            strftime('%Y-%m', created_time) AS ticket_month,
+            TO_CHAR(created_time::timestamp, 'YYYY-MM') AS ticket_month,
             COUNT(*) AS ticket_count
         FROM tickets
         WHERE created_time IS NOT NULL
-          AND created_time >= date('now', '-5 months', 'start of month')
-        GROUP BY strftime('%Y-%m', created_time)
+          AND created_time::timestamp >= date_trunc('month', CURRENT_DATE) - INTERVAL '5 months'
+        GROUP BY TO_CHAR(created_time::timestamp, 'YYYY-MM')
         ORDER BY ticket_month ASC
     """)
 
@@ -993,7 +1487,7 @@ def helpdesk():
                 SUM(CASE WHEN LOWER(status) = 'closed'
                     THEN 1 ELSE 0 END)
             FROM tickets
-            WHERE assigned_to = ?
+            WHERE assigned_to = %s
         """, (staff,))
 
         workload = cursor.fetchone()
@@ -1050,7 +1544,7 @@ def helpdesk():
 
     if search_query:
         query += """
-            AND (user_name LIKE ? OR problem LIKE ?)
+            AND (user_name ILIKE %s OR problem ILIKE %s)
         """
         parameters.extend([
             "%" + search_query + "%",
@@ -1058,11 +1552,11 @@ def helpdesk():
         ])
 
     if priority_filter != "All":
-        query += " AND priority = ?"
+        query += " AND priority = %s"
         parameters.append(priority_filter)
 
     if status_filter != "All":
-        query += " AND status = ?"
+        query += " AND status = %s"
         parameters.append(status_filter)
 
     if assigned_to_filter == "Unassigned":
@@ -1071,7 +1565,7 @@ def helpdesk():
                  OR assigned_to IS NULL)
         """
     elif assigned_to_filter != "All":
-        query += " AND assigned_to = ?"
+        query += " AND assigned_to = %s"
         parameters.append(assigned_to_filter)
 
     # PAGINATION
@@ -1106,11 +1600,11 @@ def helpdesk():
             CASE
                 WHEN closed_time IS NOT NULL
                      AND created_time IS NOT NULL
-                THEN MAX(
+                THEN GREATEST(
                     0,
                     CAST(
-                        (julianday(closed_time) -
-                         julianday(created_time)) * 86400
+                        EXTRACT(EPOCH FROM (closed_time::timestamp -
+                                              created_time::timestamp))
                         AS INTEGER
                     )
                 )
@@ -1118,7 +1612,7 @@ def helpdesk():
             END AS resolution_seconds
     """ + query + """
         ORDER BY """ + order_by + """
-        LIMIT ? OFFSET ?
+        LIMIT %s OFFSET %s
     """
 
     cursor.execute(
@@ -1218,14 +1712,13 @@ def ticket_details(ticket_id):
                 WHEN closed_time IS NOT NULL
                      AND created_time IS NOT NULL
                 THEN CAST(
-                    (julianday(closed_time) -
-                     julianday(created_time)) * 86400
+                    EXTRACT(EPOCH FROM (closed_time::timestamp - created_time::timestamp))
                     AS INTEGER
                 )
                 ELSE NULL
             END AS resolution_seconds
         FROM tickets
-        WHERE id = ?
+        WHERE id = %s
     """, (ticket_id,))
 
     ticket = cursor.fetchone()
@@ -1275,11 +1768,10 @@ def export_tickets_csv():
                CASE
                    WHEN closed_time IS NOT NULL
                         AND created_time IS NOT NULL
-                   THEN MAX(
+                   THEN GREATEST(
                        0,
                        CAST(
-                           (julianday(closed_time) -
-                            julianday(created_time)) * 86400
+                           EXTRACT(EPOCH FROM (closed_time::timestamp - created_time::timestamp))
                            AS INTEGER
                        )
                    )
@@ -1292,28 +1784,28 @@ def export_tickets_csv():
     parameters = []
 
     if search_query:
-        query += " AND (user_name LIKE ? OR problem LIKE ?)"
+        query += " AND (user_name ILIKE %s OR problem ILIKE %s)"
         parameters.extend([
             "%" + search_query + "%",
             "%" + search_query + "%"
         ])
 
     if priority_filter != "All":
-        query += " AND priority = ?"
+        query += " AND priority = %s"
         parameters.append(priority_filter)
 
     if status_filter != "All":
-        query += " AND status = ?"
+        query += " AND status = %s"
         parameters.append(status_filter)
 
     if assigned_to_filter == "Unassigned":
         query += " AND (assigned_to = 'Unassigned' OR assigned_to IS NULL)"
     elif assigned_to_filter != "All":
-        query += " AND assigned_to = ?"
+        query += " AND assigned_to = %s"
         parameters.append(assigned_to_filter)
 
     if ticket_id.isdigit():
-        query += " AND id = ?"
+        query += " AND id = %s"
         parameters.append(int(ticket_id))
 
     query += " ORDER BY " + sort_options[sort_order]
@@ -1383,9 +1875,9 @@ def add_ticket():
         cursor.execute("""
             INSERT INTO tickets
             (user_name, problem, priority, status,
-             created_time, assigned_to, closed_time)
-            VALUES (?, ?, ?, 'Open', datetime('now'), ?, NULL)
-        """, (user_name, problem, priority, assigned_to))
+             created_time, assigned_to, closed_time, user_id)
+            VALUES (%s, %s, %s, 'Open', CURRENT_TIMESTAMP::text, %s, NULL, %s)
+        """, (user_name, problem, priority, assigned_to, session["user_id"]))
 
         conn.commit()
         conn.close()
@@ -1409,8 +1901,8 @@ def assign_ticket(ticket_id):
     cursor = conn.cursor()
 
     cursor.execute("""
-        UPDATE tickets SET assigned_to = ?
-        WHERE id = ?
+        UPDATE tickets SET assigned_to = %s
+        WHERE id = %s
     """, (assigned_to, ticket_id))
 
     conn.commit()
@@ -1437,16 +1929,16 @@ def update_ticket(ticket_id):
     if new_status == "Closed":
         cursor.execute("""
             UPDATE tickets
-            SET status = ?,
-                closed_time = COALESCE(closed_time, datetime('now'))
-            WHERE id = ?
+            SET status = %s,
+                closed_time = COALESCE(closed_time, CURRENT_TIMESTAMP::text)
+            WHERE id = %s
         """, (new_status, ticket_id))
     else:
         cursor.execute("""
             UPDATE tickets
-            SET status = ?,
+            SET status = %s,
                 closed_time = NULL
-            WHERE id = ?
+            WHERE id = %s
         """, (new_status, ticket_id))
 
     conn.commit()
@@ -1471,7 +1963,7 @@ def update_ticket_priority(ticket_id):
     cursor = conn.cursor()
 
     cursor.execute("""
-        UPDATE tickets SET priority = ? WHERE id = ?
+        UPDATE tickets SET priority = %s WHERE id = %s
     """, (new_priority, ticket_id))
 
     conn.commit()
@@ -1485,16 +1977,16 @@ def delete_ticket(ticket_id):
     conn = get_db_connection()
     cursor = conn.cursor()
 
-    cursor.execute("DELETE FROM tickets WHERE id = ?", (ticket_id,))
+    cursor.execute("DELETE FROM tickets WHERE id = %s", (ticket_id,))
 
     conn.commit()
     conn.close()
     return redirect("/helpdesk")
 
 
-# START AUTOMATIC MONITORING SCHEDULER
+# AUTOMATIC MONITORING SCHEDULER
+# Enable only if the monitored devices are reachable from Render.
 scheduler = BackgroundScheduler()
-
 scheduler.add_job(
     automatic_monitoring,
     trigger="interval",
@@ -1504,17 +1996,21 @@ scheduler.add_job(
     max_instances=1
 )
 
-
-# START FLASK SERVER
-if __name__ == "__main__":
+if os.environ.get("ENABLE_MONITORING_SCHEDULER", "false").lower() == "true":
     scheduler.start()
 
+
+# START LOCAL FLASK SERVER
+if __name__ == "__main__":
+    if os.environ.get("ENABLE_MONITORING_SCHEDULER", "false").lower() == "true" and not scheduler.running:
+        scheduler.start()
     try:
         app.run(
-            host="127.0.0.1",
-            port=8000,
+            host="0.0.0.0",
+            port=int(os.environ.get("PORT", 8000)),
             debug=False,
             use_reloader=False
         )
     finally:
-        scheduler.shutdown(wait=False)
+        if scheduler.running:
+            scheduler.shutdown(wait=False)
