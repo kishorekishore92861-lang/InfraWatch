@@ -1,1 +1,49 @@
-{% extends 'base.html' %}{% block content %}<h1>Helpdesk tickets</h1><p><a class="button" href="/add-ticket">Create ticket</a></p><form method="get"><input name="search" placeholder="Search tickets" value="{{search_query}}"><button>Search</button></form><table><tr><th>ID</th><th>User</th><th>Problem</th><th>Priority</th><th>Status</th><th>Assigned</th></tr>{% for t in tickets %}<tr><td><a href="/ticket/{{t[0]}}">{{t[0]}}</a></td>{% for v in t[1:] %}<td>{{v}}</td>{% endfor %}</tr>{% else %}<tr><td colspan="6">No tickets.</td></tr>{% endfor %}</table>{% endblock %}
+
+{% extends 'base.html' %}
+{% block content %}
+
+<h1>Helpdesk tickets</h1>
+
+<p><a class="button" href="/add-ticket">Create ticket</a></p>
+
+<form method="get">
+    <input name="search" placeholder="Search tickets" value="{{ search_query }}">
+    <button type="submit">Search</button>
+</form>
+
+<table>
+    <tr>
+        <th>ID</th>
+        <th>User</th>
+        <th>Problem</th>
+        <th>Priority</th>
+        <th>Status</th>
+        <th>Assigned</th>
+        <th>Update Status</th>
+    </tr>
+
+    {% for t in tickets %}
+    <tr>
+        <td><a href="/ticket/{{ t[0] }}">{{ t[0] }}</a></td>
+
+        {% for v in t[1:] %}
+        <td>{{ v }}</td>
+        {% endfor %}
+
+        <td>
+            <form method="post" action="/update_ticket/{{ t[0] }}">
+                <select name="status">
+                    <option value="Open" {% if t[4] == 'Open' %}selected{% endif %}>Open</option>
+                    <option value="In Progress" {% if t[4] == 'In Progress' %}selected{% endif %}>In Progress</option>
+                    <option value="Closed" {% if t[4] == 'Closed' %}selected{% endif %}>Closed</option>
+                </select>
+                <button type="submit">Save</button>
+            </form>
+        </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7">No tickets.</td></tr>
+    {% endfor %}
+</table>
+
+{% endblock %}
